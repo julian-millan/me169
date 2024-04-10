@@ -13,10 +13,10 @@ import traceback
 
 
 # Define the constants.
-ENC_CHA_LEFT  = 23              # Left/Right encoder channels A/B
-ENC_CHB_LEFT  = 25              # These are the GPIO channels.
-ENC_CHA_RIGHT = 22
-ENC_CHB_RIGHT = 24
+ENC_CHA_LEFT  = 25            # Left/Right encoder channels A/B
+ENC_CHB_LEFT  = 24            # These are the GPIO channels.
+ENC_CHA_RIGHT = 23
+ENC_CHB_RIGHT = 22
 
 
 #
@@ -99,13 +99,67 @@ class Encoder:
         self.LA = True
 
     def LAfall(self, gpio, level, tick):
-        FIXME
+        # Update the count
+        if (self.LB):
+            self.lcount -= 1
+        else:
+            self.lcount += 1
+        # Save the new state.
+        self.LA = False
 
     def LBrise(self, gpio, level, tick):
-        FIXME
+        # Update the count
+        if (self.LA):
+            self.lcount += 1
+        else:
+            self.lcount -= 1
+        # Save the new state.
+        self.LB = True
 
-    AND MORE
+    def LBfall(self, gpio, level, tick):
+        # Update the count
+        if (self.LA):
+            self.lcount -= 1
+        else:
+            self.lcount += 1
+        # Save the new state.
+        self.LB = False
 
+    def RArise(self, gpio, level, tick):
+        # Update the count
+        if (not self.RB):
+            self.rcount += 1
+        else:
+            self.rcount -= 1
+        # Save the new state.
+        self.RA = True
+
+    def RAfall(self, gpio, level, tick):
+        # Update the count
+        if (not self.RB):
+            self.rcount -= 1
+        else:
+            self.rcount += 1
+        # Save the new state.
+        self.RA = False
+
+    def RBrise(self, gpio, level, tick):
+        # Update the count
+        if (not self.RA):
+            self.rcount -= 1
+        else:
+            self.rcount += 1
+        # Save the new state.
+        self.RB = True
+
+    def RBfall(self, gpio, level, tick):
+        # Update the count
+        if (not self.RA):
+            self.rcount += 1
+        else:
+            self.rcount -= 1
+        # Save the new state.
+        self.RB = False
               
 #
 #   Main
@@ -118,7 +172,7 @@ def main(args=None):
     print("Running...")
     try:
         while True:
-            print("Encoders:  Left %5d - Right %5d" %
+            print("Encoders:  Left %5d - Right %5d"   %
                   (encoder.left(), encoder.right()))
             time.sleep(0.05)
     except BaseException as ex:

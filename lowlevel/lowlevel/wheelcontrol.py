@@ -187,6 +187,8 @@ class WheelControlNode(Node):
         
 
         #FIXME: END UP WITH THE PWM COMMANDS...
+        
+        self.pwn_des[] = mx + b
 
         # Send the PWM.
         self.driver.pwm(self.pwm_des[LEFT], self.pwm_des[RIGHT])

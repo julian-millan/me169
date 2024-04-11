@@ -101,18 +101,18 @@ class Encoder:
     def LAfall(self, gpio, level, tick):
         # Update the count
         if (self.LB):
-            self.lcount -= 1
-        else:
             self.lcount += 1
+        else:
+            self.lcount -= 1
         # Save the new state.
         self.LA = False
 
     def LBrise(self, gpio, level, tick):
         # Update the count
-        if (self.LA):
-            self.lcount += 1
-        else:
+        if (not self.LA):
             self.lcount -= 1
+        else:
+            self.lcount += 1
         # Save the new state.
         self.LB = True
 
@@ -136,10 +136,10 @@ class Encoder:
 
     def RAfall(self, gpio, level, tick):
         # Update the count
-        if (not self.RB):
-            self.rcount -= 1
-        else:
+        if (self.RB):
             self.rcount += 1
+        else:
+            self.rcount -= 1
         # Save the new state.
         self.RA = False
 

@@ -16,7 +16,7 @@ from itertools import chain
 # Define the constants.
 MTR_NUM_LEFT  = 0               # Motor numbers 0, 1.
 MTR_NUM_RIGHT = 1
-MTR_DIR_LEFT  = 1               # Motor forward direction (0 or 1).
+MTR_DIR_LEFT  = 0              # Motor forward direction (0 or 1).
 MTR_DIR_RIGHT = 0
 
 

@@ -18,6 +18,10 @@ import pigpio
 
 from math import pi
 
+import numpy as np
+
+from datetime import timedelta
+
 from lowlevel.encoders import Encoder
 from lowlevel.driver  import Driver
 
@@ -45,9 +49,11 @@ PUBLISHCYCLE = int(SERVORATE / PUBLISHRATE)
 
 # Others?
 #FIXME: DO YOU NEED ANY OTHER CONSTANTS?
-MAX_TIME_DIFF = 0.25 # now - cmdtime
-ENCODER_CNT_PER_REV =
+MAX_TIME_DIFF = 0.25  # now - cmdtime
+ENCODER_CNT_PER_REV = 720
 DT = 0.01
+MAX_ACC = 1.0
+MAX_VEL = 1.0
 
 
 #
@@ -81,23 +87,23 @@ class WheelControlNode(Node):
         #FIXME: WHAT VARIABLES DO YOU NEED TO INITIALIZE/SAVE?
         
         # Additional State Variables
-	self.pos = [0.0, 0.0]  # Current wheel positions in radians
-	self.vel = [0.0, 0.0]  # Current wheel velocities in rad/s
-
-	self.pos_des = [0.0, 0.0]  # Desired wheel positions in radians
-	self.vel_des = [0.0, 0.0]  # Desired wheel velocities in rad/s
-
-	self.pwm_des = [0.0, 0.0]  # Desired PWM values for left and right wheels
+        self.pos = [0.0, 0.0]  # Current wheel positions in radians
+        self.vel = [0.0, 0.0]  # Current wheel velocities in rad/s
+        self.pos_des = [0.0, 0.0]  # Desired wheel positions in radians
+        self.vel_des = [0.0, 0.0]  # Desired wheel velocities in rad/s
+        self.acc_des = [0.0, 0.0]  # Desired wheel accelerations in rad/s^2
         
-        # Initialize variables to store previous encoder reading and time
-        self.prev_encoder_left = self.encoder.left()
-        self.prev_encoder_right = self.encoder.right()
-
+        self.pwm_des = [0.0, 0.0]  # Desired PWM values for left and right wheels
+        
         self.pubcount = 0               # Publishing counter
 
         # Initialize the I/O objects for the encoders/motors.
         self.encoder = Encoder()
         self.driver  = Driver()
+        
+        # Initialize variables to store previous encoder reading and time
+        self.prev_encoder_left = self.encoder.left()
+        self.prev_encoder_right = self.encoder.right()
 
         # Create the publishers for the actual and (internal) desired.
         self.pubdes = self.create_publisher(JointState, '/wheel_desired', 10)
@@ -157,23 +163,26 @@ class WheelControlNode(Node):
         right_encoder_value = self.encoder.right()
 
         # Convert encoder reading to motor position in radians
-        self.pos[LEFT] = (left_encoder_value / ENCODER_CNT_PER_REV) * (2 * pi)
-        self.pos[RIGHT] = (right_encoder_value / ENCODER_CNT_PER_REV) * (2 * pi)
+        self.pos[LEFT] = (2 * pi) * (left_encoder_value / ENCODER_CNT_PER_REV) 
+        self.pos[RIGHT] = (2 * pi) * (right_encoder_value / ENCODER_CNT_PER_REV)
 
         # Calculate change in encoder readings over 1 cycle
         left_encoder_change = left_encoder_value - self.prev_encoder_left
         right_encoder_change = right_encoder_value - self.prev_encoder_right
 
         # Convert change in encoder readings to motor velocity in rad/s
-        self.vel[LEFT] = (left_encoder_change / self.dt) * (2 * pi)
-        self.vel[RIGHT] = (right_encoder_change / self.dt) * (2 * pi)
+        self.vel[LEFT] = (2 * pi) * (left_encoder_change / self.dt)
+        self.vel[RIGHT] = (2 * pi) * (right_encoder_change / self.dt)
         
         # Compare to desired values
         self.vel_des[LEFT] = self.cmdvel[0]
         self.vel_des[RIGHT] = self.cmdvel[1]
         
         # Check command time
-        if self.get_clock().now - self.cmdtime[0] > MAX_TIME_DIFF:
+        
+        currtime = self.get_clock().now().nanoseconds / 10**9
+        comtime = self.cmdtime[0].nanoseconds / 10**9
+        if currtime - comtime > MAX_TIME_DIFF:
         	self.cmdvel = [0.0, 0.0]
         
         # Integrate desired velocity into desired position
@@ -188,9 +197,34 @@ class WheelControlNode(Node):
 
         #FIXME: END UP WITH THE PWM COMMANDS...
         
-        self.pwn_des[] = mx + b
+        # Calculate desired wheel accelerations
+        self.acc_des[LEFT] = (self.vel_des[LEFT] - self.vel[LEFT]) / self.dt
+        self.acc_des[RIGHT] = (self.vel_des[RIGHT] - self.vel[RIGHT]) / self.dt
+        
+        # Make sure we haven't saturated acceleration
+        if np.abs(self.acc_des[LEFT]) > MAX_ACC:
+        	self.acc_des[LEFT] = MAX_ACC * np.sign(self.acc_des[LEFT]) # just set to max if we saturate, keeping direction
+        	self.vel_des[LEFT] = self.vel[LEFT] + self.acc_des[LEFT] * self.dt # numerically integrate
+        
+        if np.abs(self.acc_des[RIGHT]) > MAX_ACC:
+        	self.acc_des[RIGHT] = MAX_ACC * np.sign(self.acc_des[RIGHT]) # just set to max if we saturate, keeping direction
+        	self.vel_des[RIGHT] = self.vel[RIGHT] + self.acc_des[RIGHT] * self.dt # numerically integrate
+        
+        # Check velocity saturation as well
+        if np.abs(self.vel_des[LEFT]) > MAX_VEL:
+        	self.vel_des[LEFT] = MAX_VEL * np.sign(self.vel_des[LEFT]) # dont need to update position
+        
+        if np.abs(self.vel_des[LEFT]) > MAX_VEL:
+        	self.vel_des[LEFT] = MAX_VEL * np.sign(self.vel_des[LEFT]) # dont need to update position
+        
+        
+        # USE GRPAPH TO FIND M AND B. BELOW IS FOR QUESTION 4 AND COULD BE COMMENTED OUT
+        #vel = m * pwm + b
+        #pwm = (vel - b) / m
+    
+        #self.pwn_des[] = mx + b
 
-        # Send the PWM.
+        # Send the PWM. Should be able to run driver to get the PWM. Not sure if that works yet haven't tried.
         self.driver.pwm(self.pwm_des[LEFT], self.pwm_des[RIGHT])
 
         # Publish the actual and desired wheel states

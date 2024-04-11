@@ -154,10 +154,10 @@ class Encoder:
 
     def RBfall(self, gpio, level, tick):
         # Update the count
-        if (not self.RA):
-            self.rcount += 1
-        else:
+        if (self.RA):
             self.rcount -= 1
+        else:
+            self.rcount += 1
         # Save the new state.
         self.RB = False
               

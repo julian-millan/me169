@@ -14,11 +14,12 @@
 #
 import rclpy
 import traceback
+import pigpio
 
 from math import pi
 
-from FIXME.YOURPACKAGE.encoder import Encoder
-from FIXME.YOURPACKAGE.driver  import Driver
+from lowlevel.encoders import Encoder
+from lowlevel.driver  import Driver
 
 from rclpy.node         import Node
 from sensor_msgs.msg    import JointState
@@ -43,7 +44,10 @@ PUBLISHRATE  =  50.0
 PUBLISHCYCLE = int(SERVORATE / PUBLISHRATE)
 
 # Others?
-FIXME: DO YOU NEED ANY OTHER CONSTANTS?
+#FIXME: DO YOU NEED ANY OTHER CONSTANTS?
+MAX_TIME_DIFF = 0.25 # now - cmdtime
+ENCODER_CNT_PER_REV =
+DT = 0.01
 
 
 #
@@ -74,7 +78,20 @@ class WheelControlNode(Node):
         self.cmdtime = [self.get_clock().now(), self.get_clock().now()]
 
         # Initialize any other state variables.
-        FIXME: WHAT VARIABLES DO YOU NEED TO INITIALIZE/SAVE?
+        #FIXME: WHAT VARIABLES DO YOU NEED TO INITIALIZE/SAVE?
+        
+        # Additional State Variables
+	self.pos = [0.0, 0.0]  # Current wheel positions in radians
+	self.vel = [0.0, 0.0]  # Current wheel velocities in rad/s
+
+	self.pos_des = [0.0, 0.0]  # Desired wheel positions in radians
+	self.vel_des = [0.0, 0.0]  # Desired wheel velocities in rad/s
+
+	self.pwm_des = [0.0, 0.0]  # Desired PWM values for left and right wheels
+        
+        # Initialize variables to store previous encoder reading and time
+        self.prev_encoder_left = self.encoder.left()
+        self.prev_encoder_right = self.encoder.right()
 
         self.pubcount = 0               # Publishing counter
 
@@ -133,9 +150,43 @@ class WheelControlNode(Node):
         now = self.get_clock().now()
 
         # There is a lot of work to be done here!!!
-        FIXME: LOT OF CODING
+        #FIXME: LOT OF CODING
+        
+        # Read encoder value
+        left_encoder_value = self.encoder.left()
+        right_encoder_value = self.encoder.right()
 
-        FIXME: END UP WITH THE PWM COMMANDS...
+        # Convert encoder reading to motor position in radians
+        self.pos[LEFT] = (left_encoder_value / ENCODER_CNT_PER_REV) * (2 * pi)
+        self.pos[RIGHT] = (right_encoder_value / ENCODER_CNT_PER_REV) * (2 * pi)
+
+        # Calculate change in encoder readings over 1 cycle
+        left_encoder_change = left_encoder_value - self.prev_encoder_left
+        right_encoder_change = right_encoder_value - self.prev_encoder_right
+
+        # Convert change in encoder readings to motor velocity in rad/s
+        self.vel[LEFT] = (left_encoder_change / self.dt) * (2 * pi)
+        self.vel[RIGHT] = (right_encoder_change / self.dt) * (2 * pi)
+        
+        # Compare to desired values
+        self.vel_des[LEFT] = self.cmdvel[0]
+        self.vel_des[RIGHT] = self.cmdvel[1]
+        
+        # Check command time
+        if self.get_clock().now - self.cmdtime[0] > MAX_TIME_DIFF:
+        	self.cmdvel = [0.0, 0.0]
+        
+        # Integrate desired velocity into desired position
+        self.pos_des[LEFT] += self.dt * self.vel_des[LEFT]
+        self.pos_des[RIGHT] += self.dt * self.vel_des[RIGHT]
+        
+
+        # Update last_encoder_value for next cycle
+        self.prev_encoder_left = left_encoder_value
+        self.prev_encoder_right = right_encoder_value
+        
+
+        #FIXME: END UP WITH THE PWM COMMANDS...
 
         # Send the PWM.
         self.driver.pwm(self.pwm_des[LEFT], self.pwm_des[RIGHT])

@@ -54,6 +54,7 @@ ENCODER_CNT_PER_REV = 720
 DT = 0.01
 MAX_ACC = 25.0
 MAX_VEL = 25.0
+ERRORMAX = 1
 
 
 #
@@ -161,6 +162,10 @@ class WheelControlNode(Node):
         # Read encoder value
         left_encoder_value = self.encoder.left()
         right_encoder_value = self.encoder.right()
+        
+        # Desired Position
+        self.pos_des[LEFT] = self.pos_des[LEFT] + self.dt * self.vel_des[LEFT]
+        self.pos_des[RIGHT] = self.pos_des[RIGHT] + self.dt * self.vel_des[RIGHT]
 
         # Convert encoder reading to motor position in radians
         self.pos[LEFT] = (2 * pi) * (left_encoder_value / ENCODER_CNT_PER_REV) 
@@ -169,11 +174,18 @@ class WheelControlNode(Node):
         # Calculate change in encoder readings over 1 cycle
         left_encoder_change = left_encoder_value - self.prev_encoder_left
         right_encoder_change = right_encoder_value - self.prev_encoder_right
+        
+        old_pos = self.pos
+        self.pos[LEFT] = 2 * np.pi / ENCODER_CNT_PER_REV * left_encoder_change
+        self.pos[RIGHT] = 2 * np.pi / ENCODER_CNT_PER_REV * right_encoder_change
+        v_raw_left = (self.pos[LEFT] - old_pos[LEFT]) / self.dt
+        v_raw_right = (self.pos[RIGHT] - old_pos[RIGHT]) / self.dt
+        self.vel[LEFT] = self.vel[LEFT] + (self.dt / 35) * v_raw_left - self.vel[LEFT]
+        self.vel[RIGHT] = self.vel[RIGHT] + (self.dt / 35) * v_raw_right - self.vel[RIGHT]
 
         # Convert change in encoder readings to motor velocity in rad/s
         self.vel[LEFT] = (2 * pi) * (left_encoder_change / (self.dt * ENCODER_CNT_PER_REV))
         self.vel[RIGHT] = (2 * pi) * (right_encoder_change / (self.dt * ENCODER_CNT_PER_REV))
-        
         
         # Check command time
         currtime = self.get_clock().now().nanoseconds / 10**9
@@ -185,8 +197,8 @@ class WheelControlNode(Node):
         	print("Command delay")
         
         # Integrate desired velocity into desired position
-        self.pos_des[LEFT] += self.dt * self.vel_des[LEFT]
-        self.pos_des[RIGHT] += self.dt * self.vel_des[RIGHT]
+        self.pos_des[LEFT] = min(max(self.pos_des[LEFT], self.pos[LEFT] - ERRORMAX), self.pos[LEFT] + ERRORMAX)
+        self.pos_des[RIGHT] = min(max(self.pos_des[RIGHT], self.pos[RIGHT] - ERRORMAX), self.pos[RIGHT] + ERRORMAX)
         
 
         # Update last_encoder_value for next cycle
@@ -220,12 +232,15 @@ class WheelControlNode(Node):
         if np.abs(self.vel_des[RIGHT]) > MAX_VEL:
         	self.vel_des[RIGHT] = MAX_VEL * np.sign(self.vel_des[RIGHT]) # dont need to update position
         
+        # Corrective velocity
+        self.vel_fbk = [(self.pos_des[LEFT] - self.pos[LEFT]) / 35, (self.pos_des[RIGHT] - self.pos[RIGHT]) / 35]
+        
         # Find desired PWMs
-        self.pwm_des[LEFT] = (self.vel_des[LEFT] + 2) * 10
+        self.pwm_des[LEFT] = (self.vel_des[LEFT] + self.vel_fbk[LEFT] + 2) * 10
         if np.abs(self.pwm_des[LEFT]) > 254:
             self.pwm_des[LEFT] = 254 * np.sign(self.pwm_des[LEFT]) # Limit PWM
             
-        self.pwm_des[RIGHT] = (self.vel_des[RIGHT] + 2) * 10
+        self.pwm_des[RIGHT] = (self.vel_des[RIGHT] + self.vel_fbk[RIGHT] + 2) * 10
         if np.abs(self.pwm_des[RIGHT]) > 254:
             self.pwm_des[RIGHT] = 254 * np.sign(self.pwm_des[RIGHT]) # Limit PWM
 
@@ -248,7 +263,6 @@ class WheelControlNode(Node):
             msg.velocity     = [self.vel_des[LEFT], self.vel_des[RIGHT]]
             msg.effort       = [self.pwm_des[LEFT], self.pwm_des[RIGHT]]
             self.pubdes.publish(msg)
-            # self.cb_cmdmsg(msg)
 
 
 #

@@ -180,8 +180,8 @@ class WheelControlNode(Node):
         self.pos[RIGHT] = 2 * np.pi / ENCODER_CNT_PER_REV * right_encoder_change
         v_raw_left = (self.pos[LEFT] - old_pos[LEFT]) / self.dt
         v_raw_right = (self.pos[RIGHT] - old_pos[RIGHT]) / self.dt
-        self.vel[LEFT] = self.vel[LEFT] + (self.dt / 35) * v_raw_left - self.vel[LEFT]
-        self.vel[RIGHT] = self.vel[RIGHT] + (self.dt / 35) * v_raw_right - self.vel[RIGHT]
+        self.vel[LEFT] = self.vel[LEFT] + (self.dt / .1) * (v_raw_left - self.vel[LEFT])
+        self.vel[RIGHT] = self.vel[RIGHT] + (self.dt / .1) * (v_raw_right - self.vel[RIGHT])
 
         # Convert change in encoder readings to motor velocity in rad/s
         self.vel[LEFT] = (2 * pi) * (left_encoder_change / (self.dt * ENCODER_CNT_PER_REV))
@@ -236,11 +236,19 @@ class WheelControlNode(Node):
         self.vel_fbk = [(self.pos_des[LEFT] - self.pos[LEFT]) / 35, (self.pos_des[RIGHT] - self.pos[RIGHT]) / 35]
         
         # Find desired PWMs
-        self.pwm_des[LEFT] = (self.vel_des[LEFT] + self.vel_fbk[LEFT] + 2) * 10
+        if self.vel_des[LEFT] < 0:
+            self.pwm_des[LEFT] = -1 * ((self.vel_des[LEFT] + self.vel_fbk[LEFT] + 4) * 10) # set a neg PWM
+        else:
+            self.pwm_des[LEFT] = (self.vel_des[LEFT] + self.vel_fbk[LEFT] + 4) * 10  
+       
         if np.abs(self.pwm_des[LEFT]) > 254:
             self.pwm_des[LEFT] = 254 * np.sign(self.pwm_des[LEFT]) # Limit PWM
-            
-        self.pwm_des[RIGHT] = (self.vel_des[RIGHT] + self.vel_fbk[RIGHT] + 2) * 10
+        
+        if self.vel_des[RIGHT] < 0:
+            self.pwm_des[LEFT] = -1 * ((self.vel_des[RIGHT] + self.vel_fbk[RIGHT] + 4) * 10) # set a neg PWM    
+        else:
+            self.pwm_des[RIGHT] = (self.vel_des[RIGHT] + self.vel_fbk[RIGHT] + 4) * 10
+        
         if np.abs(self.pwm_des[RIGHT]) > 254:
             self.pwm_des[RIGHT] = 254 * np.sign(self.pwm_des[RIGHT]) # Limit PWM
 

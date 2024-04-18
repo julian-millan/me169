@@ -172,8 +172,6 @@ class WheelControlNode(Node):
         # Check command time
         currtime = self.get_clock().now().nanoseconds / 10**9
         comtime = self.cmdtime[0].nanoseconds / 10**9
-        print(currtime)
-        print(comtime)
         if currtime - comtime > MAX_TIME_DIFF:
         	self.cmdvel = [0.0, 0.0]
         	print("Command delay")
@@ -195,8 +193,6 @@ class WheelControlNode(Node):
         self.pos_des[LEFT] = min(max(self.pos_des[LEFT], self.pos[LEFT] - ERRORMAX), self.pos[LEFT] + ERRORMAX)
         self.pos_des[RIGHT] = min(max(self.pos_des[RIGHT], self.pos[RIGHT] - ERRORMAX), self.pos[RIGHT] + ERRORMAX)
         
-        print('pos: ', self.pos)
-        print('pos des: ', self.pos_des)
         
         # Update last_encoder_value for next cycle
         self.prev_encoder_left = left_encoder_value
@@ -246,8 +242,7 @@ class WheelControlNode(Node):
             self.pwm_des[LEFT] = 254 * np.sign(self.pwm_des[LEFT]) # Limit PWM
         
         if right_total_vel < 0:
-            self.pwm_des[RIGHT] = right_total_vel * 10 - MIN_EFF # set a neg PWM
-            print(self.pwm_des[RIGHT])
+            self.pwm_des[RIGHT] = right_total_vel * 10 - MIN_EFF # set a neg PWM)
         elif right_total_vel == 0:
             self.pwm_des[RIGHT] = 0.0
         else:
@@ -257,7 +252,6 @@ class WheelControlNode(Node):
             self.pwm_des[RIGHT] = 254 * np.sign(self.pwm_des[RIGHT]) # Limit PWM
 
         # Send the PWM. Should be able to run driver to get the PWM.
-        print(self.pwm_des)
         self.driver.pwm(self.pwm_des[LEFT], self.pwm_des[RIGHT])
         
         # Publish the actual and desired wheel states

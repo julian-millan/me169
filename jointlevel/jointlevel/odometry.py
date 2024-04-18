@@ -20,6 +20,7 @@ import rclpy
 import traceback
 
 from math import pi, sin, cos
+import numpy as np
 
 from rclpy.node         import Node
 from tf2_ros            import TransformBroadcaster
@@ -32,8 +33,12 @@ from sensor_msgs.msg    import JointState
 #
 #   Constants
 #
-R = SOMETHING           # Wheel radius
-d = SOMETHING           # Halfwidth between wheels
+R = 0.03125         # Wheel radius of 6.5 cm.
+d = 0.070        # Halfwidth between wheels of 8cm
+LEFT = 0
+RIGHT = 1
+SOMETHING = 0.0
+DT = 0.01
 
 
 #
@@ -49,8 +54,10 @@ class OdometryNode(Node):
         self.x = 0.0
         self.y = 0.0
         self.theta = 0.0
-
-        FIXME: Anything else that needs to be initialized?
+        self.delta_p = 0.0
+        self.delta_theta = 0.0
+        self.wheel_speed = [0.0, 0.0]
+        self.old_wheel_pos = [0.0, 0.0]
 
         # Create the publishers for the wheel commands and the
         # odometry information.
@@ -71,7 +78,7 @@ class OdometryNode(Node):
         self.get_logger().info("Odometry running")
 
     # Shutdown
-    def shutdown(self):
+    def shutdown(self): 
         # Nothing to do except shut down the node.
         self.destroy_node()
 
@@ -82,15 +89,22 @@ class OdometryNode(Node):
         vxcmd = msg.linear.x
         wzcmd = msg.angular.z
 
-        FIXME: Do the transform
+        # Do the transform
+        left_wheel_speed = (1 / R) * (vxcmd - d * wzcmd)
+        right_wheel_speed = (1 / R) * (vxcmd + d * wzcmd)
+
+        # Update wheel speeds
+        self.wheel_speed[LEFT] = left_wheel_speed
+        self.wheel_speed[RIGHT] = right_wheel_speed
 
         # Create the wheel command msg and publish.  Note the incoming
         # message does not have a time stamp, so generate one here.
         msg = JointState()
         msg.header.stamp = self.get_clock().now().to_msg()
-
-        FIXME: Populate the wheel_command message.
-
+        msg.name = ['leftwheel', 'rightwheel']
+        msg.position = []
+        msg.velocity = [self.wheel_speed[LEFT], self.wheel_speed[RIGHT]]
+        msg.effort =[]
         self.pubwcmd.publish(msg)
 
 
@@ -109,23 +123,41 @@ class OdometryNode(Node):
             self.get_logger().error("Ill-formed /wheel_state message!")
             return
 
-        FIXME: Convert to get a forward distance and heading change.
+        #FIXME: Convert to get a forward distance and heading change.
+                
+        # Calculate delta p using old wheel speed and new wheel speed
+        self.delta_p = (R / 2) * ((lpsi - self.old_wheel_pos[LEFT]) + (rpsi - self.old_wheel_pos[RIGHT]))
+        
+        # Same with delta theta
+        self.delta_theta = (R / 2 * d) * (-1 * (lpsi - self.old_wheel_pos[LEFT]) + (rpsi - self.old_wheel_pos[RIGHT]))
+        self.old_wheel_pos[LEFT] = lpsi
+        self.old_wheel_pos[RIGHT] = rpsi
+        
+        delta_x = self.delta_p * np.cos(self.theta + (self.delta_theta / 2)) * np.sinc(self.delta_theta / 2)
+        delta_y = self.delta_p * np.sin(self.theta + (self.delta_theta / 2)) * np.sinc(self.delta_theta / 2)
 
-        FIXME: Update the robot pose
+        #FIXME: Update the robot pose
 
-        self.x     = SOMETHING
-        self.y     = SOMETHING
-        self.theta = SOMETHING
+        self.x     = self.x + delta_x
+        self.y     = self.y + delta_y
+        self.theta = self.theta + self.delta_theta
+        
+        # Get actual values
+        (vxact, wzact) = np.array([[R / 2, R / 2], [-1 * R / 2 * d, R / 2 * d]]) @ np.array([lpsi_dot, rpsi_dot])
+        
+        
+        timestamp = msg.header.stamp
+        
 
         # Create the odometry msg and publish (reuse the time stamp).
         msg = Odometry()
         msg.header.stamp            = timestamp
         msg.header.frame_id         = 'odom'
         msg.child_frame_id          = 'base'
-        msg.pose.pose.position.x    = SOMETHING
-        msg.pose.pose.position.y    = SOMETHING
-        msg.pose.pose.orientation.z = SOMETHING
-        msg.pose.pose.orientation.w = SOMETHING
+        msg.pose.pose.position.x    = self.x
+        msg.pose.pose.position.y    = self.y
+        msg.pose.pose.orientation.z = np.cos(self.theta / 2)
+        msg.pose.pose.orientation.w = np.sin(self.theta / 2)
         msg.twist.twist.linear.x    = vxact
         msg.twist.twist.angular.z   = wzact
         self.pubodom.publish(msg)
@@ -135,10 +167,10 @@ class OdometryNode(Node):
         trans.header.stamp            = timestamp
         trans.header.frame_id         = 'odom'
         trans.child_frame_id          = 'base'
-        trans.transform.translation.x = SOMETHING
-        trans.transform.translation.y = SOMETHING
-        trans.transform.rotation.z    = SOMETHING
-        trans.transform.rotation.w    = SOMETHING
+        trans.transform.translation.x = self.x
+        trans.transform.translation.y = self.y
+        trans.transform.rotation.z    = np.cos(self.theta / 2)
+        trans.transform.rotation.w    = np.sin(self.theta / 2)
         self.tfbroadcaster.sendTransform(trans)
 
 

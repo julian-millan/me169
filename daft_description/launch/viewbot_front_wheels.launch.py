@@ -65,6 +65,12 @@ def generate_launch_description():
         name       = 'odom',
         package    = 'jointlevel',
         executable = 'odometry')
+        
+    # Configure a node for gyroscope
+    node_gyro = Node(
+    name           = 'gyro',
+    package        = 'jointlevel',
+    executable     = 'gyro')
 
 
     ######################################################################
@@ -75,5 +81,6 @@ def generate_launch_description():
         node_robot_state_publisher,
         node_rviz,
         node_odom,
-        node_wheelcommand
+        node_wheelcommand,
+        node_gyro
     ])

@@ -15,6 +15,7 @@
 import rclpy
 import traceback
 import pigpio
+import smbus
 
 from math import pi
 
@@ -23,7 +24,8 @@ import numpy as np
 from datetime import timedelta
 
 from lowlevel.encoders import Encoder
-from lowlevel.driver  import Driver
+from jointlevel.driver2  import Driver
+from jointlevel.gyro import Gyro
 
 from rclpy.node         import Node
 from sensor_msgs.msg    import JointState
@@ -95,14 +97,19 @@ class WheelControlNode(Node):
         self.pos_des = [0.0, 0.0]  # Desired wheel positions in radians
         self.vel_des = [0.0, 0.0]  # Desired wheel velocities in rad/s
         self.acc_des = [0.0, 0.0]  # Desired wheel accelerations in rad/s^2
+        self.omega = 0.0
+        self.theta = 0.0 # Created object variables for omega and theta
         
         self.pwm_des = [0.0, 0.0]  # Desired PWM values for left and right wheels
         
         self.pubcount = 0               # Publishing counter
 
         # Initialize the I/O objects for the encoders/motors.
+        i2cbus = smbus.SMBus(1)
         self.encoder = Encoder()
-        self.driver  = Driver()
+        self.driver  = Driver(i2cbus)
+        self.gyro = Gyro(i2cbus)
+        
         
         # Initialize variables to store previous encoder reading and time
         self.prev_encoder_left = self.encoder.left()
@@ -254,6 +261,10 @@ class WheelControlNode(Node):
         # Send the PWM. Should be able to run driver to get the PWM.
         self.driver.pwm(self.pwm_des[LEFT], self.pwm_des[RIGHT])
         
+        # Update omega and theta
+        (self.omega, _) = self.gyro.read()
+        self.theta += self.dt * self.omega
+        
         # Publish the actual and desired wheel states
         self.pubcount = (self.pubcount + 1) % PUBLISHCYCLE
         if not self.pubcount:
@@ -264,6 +275,7 @@ class WheelControlNode(Node):
             msg.position     = [self.pos[LEFT], self.pos[RIGHT]]
             msg.velocity     = [self.vel[LEFT], self.vel[RIGHT]]
             msg.effort       = []
+            msg.gyro         = [self.theta, self.omega]
             self.pubact.publish(msg)
 
             msg.position     = [self.pos_des[LEFT], self.pos_des[RIGHT]]

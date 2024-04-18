@@ -17,7 +17,7 @@ import time
 #   Constants
 #
 # FIXME: You will  want to adjust this for your IMU.
-GYRO_SCALE_ADJUSTMENT   1.0     # Multiplicative scale adjustment
+GYRO_SCALE_ADJUSTMENT =  1.0     # Multiplicative scale adjustment
 
 
 #
@@ -139,22 +139,15 @@ class Gyro:
         bytes = self.readRegList(self.REG_GYROZ, 2)
 
         # Convert into a signed 16bit number.
-        FIXME: Given bytes[0] and bytes[1], create a single
-               16bit SIGNED integer value:
-        value = ....
-        How do you make sure the sign is good?
+        value = (bytes[0] << 8 | bytes[1])
+        if value > 2 ** 15:
+            value = -(2 ** 16) + value
 
         # Check for saturation.
         saturated = ((value > 32700) or (value < -32700))
 
-        # Convert into rad/sec.
-        FIXME: Given
-                 (i)   the integer value (value)
-                 (ii)  the known full range (self.range),
-                 (iii) the multiplicative scale adjustment (self.scale)
-               please determine the raw angular velocity in rad/sec
-               (the offset is subtracted below).
-        omegaraw = ...
+        # Convert into rad/sec
+        omegaraw = value * (self.range / 32767) * GYRO_SCALE_ADJUSTMENT
     
         # Return the speed and saturation flag.
         return (omegaraw, saturated)

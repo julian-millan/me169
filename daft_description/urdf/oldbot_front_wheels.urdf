@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- This URDF describes the ME/CS/EE 129 bot, -->
+<!-- with the front edge at the big wheels!    -->
+
+<robot name="bot">
+
+  <!-- Pick the colors -->
+  <material name="body">  <color rgba="0.79 0.82 0.93 1"/>  </material>
+  <material name="wheel"> <color rgba="0.39 0.41 0.46 1"/>  </material>
+
+  <!-- The base is the midpoint between the wheels on the ground -->
+  <link name="base"/>
+
+  <!-- Move up to the wheel axle (midway between the wheels) -->
+  <!-- This is where the body STL is anchored                -->
+  <joint name="basetoaxle" type="fixed">
+    <parent link="base"/>
+    <child  link="axle"/>
+    <origin xyz="0 0 0.03" rpy="0 0 0"/>
+  </joint>
+
+  <link name="axle">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <mesh
+          filename="package://bot_description/meshes/oldbody_front_wheels.stl" />
+      </geometry>
+      <material name="body"/>
+    </visual>
+  </link>
+
+  <!-- Left wheel -->
+  <joint name="leftwheeljoint" type="fixed">
+    <parent link="axle"/>
+    <child  link="leftwheel"/>
+    <origin xyz="0 0.065 0" rpy="-1.5708 0 0"/>
+  </joint>
+
+  <link name="leftwheel">
+    <visual>
+      <origin xyz="0 0 -0.01750" rpy="3.1416 0 0"/>
+      <geometry>
+        <mesh
+          filename="package://bot_description/meshes/oldwheel.stl" />
+      </geometry>
+      <material name="wheel"/>
+    </visual>
+  </link>
+
+  <!-- Right wheel -->
+  <joint name="rightwheeljoint" type="fixed">
+    <parent link="axle"/>
+    <child  link="rightwheel"/>
+    <origin xyz="0 -0.065 0" rpy="1.5708 0 0"/>
+  </joint>
+
+  <link name="rightwheel">
+    <visual>
+      <origin xyz="0 0 -0.01750" rpy="3.1416 0 0"/>
+      <geometry>
+        <mesh
+          filename="package://bot_description/meshes/oldwheel.stl" />
+      </geometry>
+      <material name="wheel"/>
+    </visual>
+  </link>
+
+  <!-- Lidar = scan frame                                -->
+  <!-- The lidar is  0.10000 above       the wheel axle. -->
+  <!--          and -0.05000 in front of the wheel axle. -->
+  <joint name="axletoscan" type="fixed">
+    <parent link="axle"/>
+    <child  link="scan"/>
+    <origin xyz="-0.05000 0 0.10000" rpy="0 0 0"/>
+  </joint>
+
+  <link name="scan"/>
+
+</robot>

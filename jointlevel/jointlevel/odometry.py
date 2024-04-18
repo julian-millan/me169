@@ -129,7 +129,7 @@ class OdometryNode(Node):
         self.delta_p = (R / 2) * ((lpsi - self.old_wheel_pos[LEFT]) + (rpsi - self.old_wheel_pos[RIGHT]))
         
         # Same with delta theta
-        self.delta_theta = (R / 2 * d) * (-1 * (lpsi - self.old_wheel_pos[LEFT]) + (rpsi - self.old_wheel_pos[RIGHT]))
+        self.delta_theta = (R / (2 * d)) * ((lpsi - self.old_wheel_pos[LEFT]) + -1 * (rpsi - self.old_wheel_pos[RIGHT]))
         self.old_wheel_pos[LEFT] = lpsi
         self.old_wheel_pos[RIGHT] = rpsi
         

@@ -157,7 +157,7 @@ class WheelControlNode(Node):
         # Extract and save the velocity commands at this time.
         for i in range(len(msg.name)):
             mtr = MOTORNUM[msg.name[i]]
-            self.cmdvel[mtr]  =  msg.velocity[i]
+            self.cmdvel[mtr]  =  -msg.velocity[i]
             self.cmdtime[mtr] = now
 
 

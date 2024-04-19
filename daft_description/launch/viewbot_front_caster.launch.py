@@ -59,6 +59,12 @@ def generate_launch_description():
         name       = 'wheelcommand',
         package    = 'lowlevel',
         executable = 'wheelcontrol')
+        
+    # Configure a node for wheelcommandplus
+    node_wheelcommandplus = Node(
+        name       = 'wheelcommandplus',
+        package    = 'lowlevel',
+        executable = 'wheelcontrolplus')
     
     # Configure a node for odometry
     node_odom = Node(

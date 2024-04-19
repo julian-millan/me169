@@ -17,7 +17,7 @@ import time
 #   Constants
 #
 # FIXME: You will  want to adjust this for your IMU.
-GYRO_SCALE_ADJUSTMENT =  1.0     # Multiplicative scale adjustment
+GYRO_SCALE_ADJUSTMENT =  0.99931377123     # Multiplicative scale adjustment
 
 
 #
@@ -147,7 +147,7 @@ class Gyro:
         saturated = ((value > 32700) or (value < -32700))
 
         # Convert into rad/sec
-        omegaraw = value * (self.range / 32767) * GYRO_SCALE_ADJUSTMENT
+        omegaraw = (value / 32767) * self.range * GYRO_SCALE_ADJUSTMENT
     
         # Return the speed and saturation flag.
         return (omegaraw, saturated)

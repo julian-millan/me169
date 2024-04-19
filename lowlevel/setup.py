@@ -23,6 +23,7 @@ setup(
             'driver = lowlevel.driver:main',
             'encoders = lowlevel.encoders:main',
             'wheelcontrol = lowlevel.wheelcontrol:main',
+            'wheelcontrolplus = lowlevel.wheelcontrolplus:main',
         ],
     },
 )

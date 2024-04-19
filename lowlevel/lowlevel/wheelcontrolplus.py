@@ -126,6 +126,7 @@ class WheelControlNode(Node):
         # Create the timer to drive the node.
         self.timer = self.create_timer(1/SERVORATE, self.cb_timer)
         self.dt    = self.timer.timer_period_ns * 1e-9
+        self.prev_now = self.get_clock().now()
 
         # Report and return.
         self.get_logger().info("Wheel control running with dt %fs (%fHz)" %
@@ -164,6 +165,9 @@ class WheelControlNode(Node):
     def cb_timer(self):
         # Grab the current time.
         now = self.get_clock().now()
+        self.dt = now.nanoseconds / (10**9) - self.prev_now.nanoseconds / (10**9)
+        self.prev_now = now
+        print(self.dt)
 
         # There is a lot of work to be done here!!!
         #FIXME: LOT OF CODING
@@ -177,8 +181,8 @@ class WheelControlNode(Node):
         right_encoder_change = right_encoder_value - self.prev_encoder_right
         
         # Check command time
-        currtime = self.get_clock().now().nanoseconds / 10**9
-        comtime = self.cmdtime[0].nanoseconds / 10**9
+        currtime = self.get_clock().now().nanoseconds / (10**9)
+        comtime = self.cmdtime[0].nanoseconds / (10**9)
         if currtime - comtime > MAX_TIME_DIFF:
         	self.cmdvel = [0.0, 0.0]
         	print("Command delay")
@@ -263,7 +267,7 @@ class WheelControlNode(Node):
         
         # Update omega and theta
         (self.omega, _) = self.gyro.read()
-        self.theta += self.dt * self.omega
+        self.theta += (self.dt) * self.omega
         
         # Publish the actual and desired wheel states
         self.pubcount = (self.pubcount + 1) % PUBLISHCYCLE

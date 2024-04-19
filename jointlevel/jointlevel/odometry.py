@@ -148,7 +148,7 @@ class OdometryNode(Node):
         print('joint message: ', msg.position[2])
         
         # Get actual values
-        (vxact, wzact) = np.array([[R / 2, R / 2], [-1 * R / 2 * d, R / 2 * d]]) @ np.array([lpsi_dot, rpsi_dot])
+        (vxact, wzact) = np.array([[R / 2, R / 2], [-1 * R / (2 * d), R / (2 * d)]]) @ np.array([lpsi_dot, rpsi_dot])
         
         
         timestamp = msg.header.stamp

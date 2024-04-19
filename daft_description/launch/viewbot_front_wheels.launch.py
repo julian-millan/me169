@@ -87,6 +87,6 @@ def generate_launch_description():
         node_robot_state_publisher,
         node_rviz,
         node_odom,
-        node_wheelcommand,
+        node_wheelcommandplus,
         node_gyro
     ])

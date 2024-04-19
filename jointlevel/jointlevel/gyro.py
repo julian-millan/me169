@@ -142,7 +142,7 @@ class Gyro:
         value = (bytes[0] << 8 | bytes[1])
         if value > 2 ** 15:
             value = -(2 ** 16) + value
-
+        value = value
         # Check for saturation.
         saturated = ((value > 32700) or (value < -32700))
 

@@ -33,8 +33,8 @@ from sensor_msgs.msg    import JointState
 #
 #   Constants
 #
-R = 0.03125         # Wheel radius of 6.5 cm.
-d = 0.070        # Halfwidth between wheels of 8cm
+R = 0.03125         # Wheel diameter of 6.5 cm.
+d = 0.0650        # Halfwidth between wheels of 7  cm, adjusted to 0.0650 in 4.1
 LEFT = 0
 RIGHT = 1
 SOMETHING = 0.0
@@ -127,20 +127,25 @@ class OdometryNode(Node):
                 
         # Calculate delta p using old wheel speed and new wheel speed
         self.delta_p = (R / 2) * ((lpsi - self.old_wheel_pos[LEFT]) + (rpsi - self.old_wheel_pos[RIGHT]))
+        gyro_angle = msg.position[2]
+        self.delta_theta = gyro_angle - self.theta
+        self.theta = gyro_angle
         
         # Same with delta theta
-        self.delta_theta = (R / (2 * d)) * ((lpsi - self.old_wheel_pos[LEFT]) + -1 * (rpsi - self.old_wheel_pos[RIGHT]))
+        # self.delta_theta = (R / (2 * d)) * (-1 * (lpsi - self.old_wheel_pos[LEFT]) + (rpsi - self.old_wheel_pos[RIGHT]))
         self.old_wheel_pos[LEFT] = lpsi
         self.old_wheel_pos[RIGHT] = rpsi
         
-        delta_x = self.delta_p * np.cos(self.theta + (self.delta_theta / 2)) * np.sinc(self.delta_theta / 2)
-        delta_y = self.delta_p * np.sin(self.theta + (self.delta_theta / 2)) * np.sinc(self.delta_theta / 2)
+        delta_x = self.delta_p * np.cos(self.theta + (self.delta_theta / 2)) #* np.sinc(self.delta_theta / 2)
+        delta_y = self.delta_p * np.sin(self.theta + (self.delta_theta / 2)) #* np.sinc(self.delta_theta / 2)
 
         #FIXME: Update the robot pose
 
         self.x     = self.x + delta_x
         self.y     = self.y + delta_y
-        self.theta = self.theta + self.delta_theta
+        
+        print('computed: ', self.theta)
+        print('joint message: ', msg.position[2])
         
         # Get actual values
         (vxact, wzact) = np.array([[R / 2, R / 2], [-1 * R / 2 * d, R / 2 * d]]) @ np.array([lpsi_dot, rpsi_dot])
@@ -156,8 +161,8 @@ class OdometryNode(Node):
         msg.child_frame_id          = 'base'
         msg.pose.pose.position.x    = self.x
         msg.pose.pose.position.y    = self.y
-        msg.pose.pose.orientation.z = np.cos(self.theta / 2)
-        msg.pose.pose.orientation.w = np.sin(self.theta / 2)
+        msg.pose.pose.orientation.z = np.sin(gyro_angle / 2)
+        msg.pose.pose.orientation.w = np.cos(gyro_angle / 2)
         msg.twist.twist.linear.x    = vxact
         msg.twist.twist.angular.z   = wzact
         self.pubodom.publish(msg)
@@ -169,8 +174,8 @@ class OdometryNode(Node):
         trans.child_frame_id          = 'base'
         trans.transform.translation.x = self.x
         trans.transform.translation.y = self.y
-        trans.transform.rotation.z    = np.cos(self.theta / 2)
-        trans.transform.rotation.w    = np.sin(self.theta / 2)
+        trans.transform.rotation.z    = np.sin(gyro_angle / 2)
+        trans.transform.rotation.w    = np.cos(gyro_angle / 2)
         self.tfbroadcaster.sendTransform(trans)
 
 

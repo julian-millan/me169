@@ -156,7 +156,7 @@ class WheelControlNode(Node):
         # Extract and save the velocity commands at this time.
         for i in range(len(msg.name)):
             mtr = MOTORNUM[msg.name[i]]
-            self.cmdvel[mtr]  = msg.velocity[i]
+            self.cmdvel[mtr]  =  msg.velocity[i]
             self.cmdtime[mtr] = now
 
 
@@ -272,13 +272,13 @@ class WheelControlNode(Node):
             msg.header.stamp = now.to_msg()
             msg.name         = [LEFTNAME,  RIGHTNAME, 'gyro']
 
-            msg.position     = [self.pos[LEFT], self.pos[RIGHT], self.theta]
-            msg.velocity     = [self.vel[LEFT], self.vel[RIGHT], self.omega]
+            msg.position     = [-self.pos[LEFT], -self.pos[RIGHT], self.theta]
+            msg.velocity     = [-self.vel[LEFT], -self.vel[RIGHT], self.omega]
             msg.effort       = []
             self.pubact.publish(msg)
 
-            msg.position     = [self.pos_des[LEFT], self.pos_des[RIGHT]]
-            msg.velocity     = [self.vel_des[LEFT], self.vel_des[RIGHT]]
+            msg.position     = [-self.pos_des[LEFT], -self.pos_des[RIGHT]]
+            msg.velocity     = [-self.vel_des[LEFT], -self.vel_des[RIGHT]]
             msg.effort       = [self.pwm_des[LEFT], self.pwm_des[RIGHT]]
             self.pubdes.publish(msg)
 

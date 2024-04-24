@@ -77,6 +77,38 @@ def generate_launch_description():
     name           = 'gyro',
     package        = 'jointlevel',
     executable     = 'gyro')
+    
+    node_autodrive = Node(
+    name           = 'autodrive',
+    package        = 'jointlevel',
+    executable     = 'autodrive')
+    
+    # Configure the standard lidar node.
+    # Remap /scanoriginal as the scan data.
+    node_lidar = Node(
+        name       = 'lidar',
+        package    = 'rplidar_ros',
+        executable = 'rplidar_composition',
+        output     = 'screen',
+        parameters = [{'serial_port':      '/dev/ttyUSB0',
+                       'serial_baudrate':  115200,          # RPLIDAR A1, A2
+                     # 'serial_baudrate':  256000,          # RPLIDAR A3
+                       'frame_id':         'lidar',
+                       'inverted':         False,
+                       'angle_compensate': True,
+                       }],
+        remappings = [('/scan', '/scanoriginal')])
+
+    # Configure a node for the lidar fix!
+    # Remap /scanoriginal as the input, /scan as the output.
+    node_lidarfix = Node(
+        name       = 'lidarfix',
+        package    = 'shared169',
+        executable = 'rplidarfix',
+        output     = 'screen',
+        parameters = [{'delay': 0.033}],
+        remappings = [('/scanin',  '/scanoriginal'),
+                      ('/scanout', '/scan')])
 
 
     ######################################################################
@@ -88,5 +120,8 @@ def generate_launch_description():
         node_rviz,
         node_odom,
         node_wheelcommandplus,
-        node_gyro
+        node_gyro,
+        node_autodrive,
+        node_lidar,
+        node_lidarfix
     ])

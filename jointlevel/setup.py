@@ -23,6 +23,7 @@ setup(
             'driver2 = jointlevel.driver2:main',
             'gyro = jointlevel.gyro:main',
             'odometry = jointlevel.odometry:main',
+            'autodrive = jointlevel.autodrive:main',
         ],
     },
 )

@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+#
+#   autodrive.py
+#
+import rclpy
+import traceback
+import math
+
+from rclpy.node                 import Node
+from rclpy.executors            import MultiThreadedExecutor
+from rclpy.callback_groups      import MutuallyExclusiveCallbackGroup
+
+from nav_msgs.msg               import Odometry
+from sensor_msgs.msg            import LaserScan
+from geometry_msgs.msg  import Point, Quaternion, Twist
+from geometry_msgs.msg  import PoseStamped
+from sensor_msgs.msg    import JointState
+
+
+MAXDIST = .05
+MAXHEADDIFF = .05
+
+#
+#   Custom Node Class
+#
+class Autodrive(Node):
+    # Initialization.
+    def __init__(self, name):
+        # Initialize the node, naming it as specified
+        super().__init__(name)
+
+        # Set the initial pose to zero.
+        self.x = 0.0
+        self.y = 0.0
+        self.theta = 0.0
+        self.goal_x = 0.0
+        self.goal_y = 0.0
+        self.goal_theta = 0.0
+
+        # Create the publishers for the wheel commands and the
+        # odometry information.
+        self.pubcmd_vel = self.create_publisher(Odometry, 'command_velocity', 3)
+
+        # Create different callback groups, each for a different thread.
+        # For example, one for "fast" another for "slow" callbacks.  As
+        # such, a slow callback will not block a fast callback!  Within
+        # a group, subsequent callbacks are held until prior ones end.
+        fastgroup = MutuallyExclusiveCallbackGroup()
+        slowgroup = MutuallyExclusiveCallbackGroup()
+
+        # Then create the subscribers and assign to the groups.
+        # For example:
+        #   /odom arrives at 50Hz and has to process quickly.
+        #   /scan arrives at  8Hz and may take more time.
+        # Note we buffer more message for the fast group (just in case).
+        self.create_subscription(
+            Odometry,  'odom', self.cb_odommsg, 10, callback_group=fastgroup)
+        self.create_subscription(
+            PoseStamped,  'goal_pose', self.cb_gpmsg, 1, callback_group=slowgroup)
+        # self.create_subscription(
+        #    LaserScan, 'scan', self.cb_scanmsg,  1, callback_group=slowgroup)
+
+        # Report and return.
+        self.get_logger().info("Autodrive running")
+
+    def distance(self):
+        return (self.x - self.goal_x) ** 2 + (self.y - self.goal_y) ** 2 + (self.theta - self.goal_theta) ** 2
+        
+    def heading_diff(self):
+        return (self.theta - self.goal_theta) ** 2
+
+    # Shutdown
+    def shutdown(self):
+        # Nothing to do except shut down the node.
+        self.destroy_node()
+
+
+    # Odometry Message Callback
+    def cb_odommsg(self, msg):
+        # This will run in the fastgroup thread.
+        # Grab the timestamp, wheel and gyro position/velocities.
+        print('here')
+        try:
+            timestamp = msg.header.stamp
+            header_frame_id = msg.header.frame_id
+            child_frame_id = msg.child_frame_id
+            curr_x = msg.pose.pose.position.x
+            curr_y = msg.pose.pose.position.y
+            curr_z = msg.pose.pose.orientation.z
+            curr_w = msg.pose.pose.orientation.w
+        except:
+            self.get_logger().error("Ill-formed /odom message!")
+            return
+        self.x = curr_x
+        self.y = curr_y
+        self.theta = math.atan2(2 * (curr_w * curr_z + self.x * self.y), 1 - 2 * (self.y * self.y + curr_z * curr_z))
+        
+        # If heading and position are wrong
+        if self.distance() > MAXDIST and self.heading_diff() > MAXHEADDIFF:
+            # Change heading
+            msg = Odometry()
+            msg.pose.pose.position.x = self.x
+            msg.pose.pose.orientation.z = self.goal_theta
+            self.pubcmd_vel.publish(msg)
+        elif self.distance() > MAXDIST:
+            # Move to goal
+            msg = Odometry()
+            msg.pose.pose.position.x = self.goal_x
+            msg.pose.pose.orientation.z = self.goal_theta
+            self.pubcmd_vel.publish(msg)
+        else:
+             # Stay in place
+             msg = Odometry()
+             msg.pose.pose.position.x = self.x
+             msg.pose.pose.orientation.z = self.theta
+             self.pubcmd_vel.publish(msg)
+        
+        
+            
+    # Goal Pose Message Callback
+    def cb_gpmsg(self, msg):
+        print('hey')
+        # This will run in the fastgroup thread.
+        # Grab the timestamp, wheel and gyro position/velocities.
+        try:
+            self.goal_x = msg.pose.position.x
+            self.goal_y = msg.pose.position.y
+            goal_w = msg.pose.orientation.w
+            goal_z = msg.pose.orientation.z
+        except:
+            self.get_logger().error("Ill-formed /goal_pose message!")
+            return
+        self.goal_theta = math.atan2(2 * (goal_w * goal_z + self.goal_x * self.goal_y), 1 - 2 * (self.goal_y * self.goal_y + goal_z * goal_z))
+
+    # Lidar Scan Message Callback
+    def cb_scanmsg(self, msg):
+        # This will run in the slowgroup thread.
+        # Grab the timestamp, wheel and gyro position/velocities.
+        return
+
+
+#
+#   Main Code
+#
+def main(args=None):
+    # Initialize ROS.
+    rclpy.init(args=args)
+
+    # Instantiate the custom node (selecting any name you like).
+    node = Autodrive('multithreadednode')
+
+    # Spin the node until interrupted.  To support multiple callback
+    # groups, use a multithreaded executor.  The callbacks in each
+    # group will thus run in their respective thread.
+    executor = MultiThreadedExecutor()
+    executor.add_node(node)
+    try:
+        executor.spin()
+    except BaseException as ex:
+        print("Ending due to exception: %s" % repr(ex))
+        traceback.print_exc()
+
+    # Shutdown the node and ROS.
+    node.shutdown()
+    rclpy.shutdown()
+
+if __name__ == "__main__":
+    main()

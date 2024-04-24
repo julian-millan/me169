@@ -17,8 +17,10 @@ from geometry_msgs.msg  import PoseStamped
 from sensor_msgs.msg    import JointState
 
 
-MAXDIST = .05
-MAXHEADDIFF = .05
+MAXDIST = 0.5
+MAXHEADDIFF = 0.5
+LINVEL = 0.5 
+ANGVEL = 1.0 # 2 rad/s
 
 #
 #   Custom Node Class
@@ -35,11 +37,12 @@ class Autodrive(Node):
         self.theta = 0.0
         self.goal_x = 0.0
         self.goal_y = 0.0
+        self.interm_theta = 0.0
         self.goal_theta = 0.0
 
         # Create the publishers for the wheel commands and the
         # odometry information.
-        self.pubcmd_vel = self.create_publisher(Odometry, 'command_velocity', 3)
+        self.pubcmd_vel = self.create_publisher(Twist, 'cmd_vel', 3)
 
         # Create different callback groups, each for a different thread.
         # For example, one for "fast" another for "slow" callbacks.  As
@@ -64,9 +67,12 @@ class Autodrive(Node):
         self.get_logger().info("Autodrive running")
 
     def distance(self):
-        return (self.x - self.goal_x) ** 2 + (self.y - self.goal_y) ** 2 + (self.theta - self.goal_theta) ** 2
+        return math.sqrt((self.x - self.goal_x) ** 2 + (self.y - self.goal_y) ** 2)
         
     def heading_diff(self):
+        return (self.theta - self.interm_theta) ** 2
+    
+    def heading_goal_diff(self):
         return (self.theta - self.goal_theta) ** 2
 
     # Shutdown
@@ -79,7 +85,6 @@ class Autodrive(Node):
     def cb_odommsg(self, msg):
         # This will run in the fastgroup thread.
         # Grab the timestamp, wheel and gyro position/velocities.
-        print('here')
         try:
             timestamp = msg.header.stamp
             header_frame_id = msg.header.frame_id
@@ -94,32 +99,44 @@ class Autodrive(Node):
         self.x = curr_x
         self.y = curr_y
         self.theta = math.atan2(2 * (curr_w * curr_z + self.x * self.y), 1 - 2 * (self.y * self.y + curr_z * curr_z))
-        
-        # If heading and position are wrong
-        if self.distance() > MAXDIST and self.heading_diff() > MAXHEADDIFF:
+        self.interm_theta = math.atan2(self.goal_y - self.y, self.goal_x - self.x)
+        # If heading is wrong
+        if self.heading_diff() > MAXHEADDIFF and self.distance() > MAXDIST :
             # Change heading
-            msg = Odometry()
-            msg.pose.pose.position.x = self.x
-            msg.pose.pose.orientation.z = self.goal_theta
+            msg = Twist()
+            msg.linear.x = 0.0
+            if (self.theta - self.interm_theta) < 0:
+                msg.angular.z = ANGVEL
+            else:
+                msg.angular.z = -ANGVEL
+            self.get_logger().info("Autodrive running")
             self.pubcmd_vel.publish(msg)
         elif self.distance() > MAXDIST:
             # Move to goal
-            msg = Odometry()
-            msg.pose.pose.position.x = self.goal_x
-            msg.pose.pose.orientation.z = self.goal_theta
-            self.pubcmd_vel.publish(msg)
+            msg = Twist()
+            msg.angular.z = 0.0
+            msg.linear.x = LINVEL
+            self.pubcmd_vel.publish(msg) 
+        elif self.heading_goal_diff() > MAXHEADDIFF and self.distance() < MAXDIST:
+            # turn in place to the goal
+            msg = Twist()
+            msg.linear.x = 0.0
+            if (self.theta - self.goal_theta) < 0:
+                msg.angular.z = ANGVEL
+            else:
+                msg.angular.z = -ANGVEL
+            self.pubcmd_vel.publish(msg)    
         else:
              # Stay in place
-             msg = Odometry()
-             msg.pose.pose.position.x = self.x
-             msg.pose.pose.orientation.z = self.theta
+             msg = Twist()
+             msg.angular.z = 0.0
+             msg.linear.x = 0.0
              self.pubcmd_vel.publish(msg)
         
         
             
     # Goal Pose Message Callback
     def cb_gpmsg(self, msg):
-        print('hey')
         # This will run in the fastgroup thread.
         # Grab the timestamp, wheel and gyro position/velocities.
         try:

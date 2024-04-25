@@ -5,6 +5,7 @@
 import rclpy
 import traceback
 import math
+import numpy as np
 
 from rclpy.node                 import Node
 from rclpy.executors            import MultiThreadedExecutor
@@ -17,10 +18,12 @@ from geometry_msgs.msg  import PoseStamped
 from sensor_msgs.msg    import JointState
 
 
-MAXDIST = 0.5
-MAXHEADDIFF = 0.5
+MAXDIST = 0.1
+MAXHEADDIFF = 0.25
 LINVEL = 0.5 
-ANGVEL = 1.0 # 2 rad/s
+ANGVEL = 0.3 # 1/4 rad/s
+TDRIVE = 1.5
+TSTOP = 1.0
 
 #
 #   Custom Node Class
@@ -70,10 +73,33 @@ class Autodrive(Node):
         return math.sqrt((self.x - self.goal_x) ** 2 + (self.y - self.goal_y) ** 2)
         
     def heading_diff(self):
-        return (self.theta - self.interm_theta) ** 2
+        return (self.interm_theta - self.theta) - 2 * np.pi * np.round((self.interm_theta - self.theta) / 2 * np.pi)
     
     def heading_goal_diff(self):
-        return (self.theta - self.goal_theta) ** 2
+        return (self.goal_theta - self.theta) - 2 * np.pi * np.round((self.goal_theta - self.theta) / 2 * np.pi)
+    
+    def ang_vel_head(self):
+        if ANGVEL < (self.heading_diff() / TDRIVE):
+            return ANGVEL
+        elif (self.heading_diff() / TDRIVE) < -ANGVEL:
+            return -ANGVEL
+        return (self.heading_diff() / TDRIVE)
+    
+    def ang_vel_goal(self):
+        if ANGVEL < (self.heading_goal_diff() / TDRIVE):
+            return ANGVEL
+        elif (self.heading_goal_diff() / TDRIVE) < -ANGVEL:
+            return -ANGVEL
+        return (self.heading_goal_diff() / TDRIVE)
+    
+    def sat_vel(self):
+        if LINVEL < (self.distance() / TDRIVE):
+            return ANGVEL
+        elif (self.distance() / TDRIVE) < -ANGVEL:
+            return -ANGVEL
+        return (self.distance() / TDRIVE)
+        
+    
 
     # Shutdown
     def shutdown(self):
@@ -101,33 +127,41 @@ class Autodrive(Node):
         self.theta = math.atan2(2 * (curr_w * curr_z + self.x * self.y), 1 - 2 * (self.y * self.y + curr_z * curr_z))
         self.interm_theta = math.atan2(self.goal_y - self.y, self.goal_x - self.x)
         # If heading is wrong
-        if self.heading_diff() > MAXHEADDIFF and self.distance() > MAXDIST :
+        if (MAXHEADDIFF < np.mod(self.heading_diff(), 2 * np.pi) < 2 * np.pi - MAXHEADDIFF) and self.distance() > MAXDIST :
             # Change heading
             msg = Twist()
             msg.linear.x = 0.0
             if (self.theta - self.interm_theta) < 0:
-                msg.angular.z = ANGVEL
+                msg.angular.z = self.ang_vel_head()
             else:
-                msg.angular.z = -ANGVEL
-            self.get_logger().info("Autodrive running")
+                msg.angular.z = -self.ang_vel_head()
+            self.get_logger().info("heading diff:")
+            self.get_logger().info(str(np.mod(self.heading_diff(), 2 * np.pi)))
+            #self.get_logger().info("linear diff:")
+            #self.get_logger().info(str(self.distance()))
             self.pubcmd_vel.publish(msg)
+            
         elif self.distance() > MAXDIST:
             # Move to goal
             msg = Twist()
             msg.angular.z = 0.0
-            msg.linear.x = LINVEL
+            msg.linear.x = self.sat_vel()
             self.pubcmd_vel.publish(msg) 
-        elif self.heading_goal_diff() > MAXHEADDIFF and self.distance() < MAXDIST:
+        
+        elif (MAXHEADDIFF < np.mod(self.heading_goal_diff(), 2 * np.pi) < 2* np.pi - MAXHEADDIFF) and self.distance() < MAXDIST:
             # turn in place to the goal
             msg = Twist()
             msg.linear.x = 0.0
             if (self.theta - self.goal_theta) < 0:
-                msg.angular.z = ANGVEL
+                msg.angular.z = self.ang_vel_goal()
             else:
-                msg.angular.z = -ANGVEL
+                msg.angular.z = -self.ang_vel_goal()
+            self.get_logger().info("goal heading diff:")
+            self.get_logger().info(str(np.mod(self.heading_goal_diff(), 2*np.pi)))
             self.pubcmd_vel.publish(msg)    
         else:
              # Stay in place
+             self.get_logger().info("GOAL REACHED")
              msg = Twist()
              msg.angular.z = 0.0
              msg.linear.x = 0.0

@@ -6,8 +6,10 @@ import rclpy
 import traceback
 import math
 import numpy as np
+import tf2_ros
 
 from rclpy.node                 import Node
+from rclpy.time                 import Time, Duration
 from rclpy.executors            import MultiThreadedExecutor
 from rclpy.callback_groups      import MutuallyExclusiveCallbackGroup
 
@@ -16,6 +18,7 @@ from sensor_msgs.msg            import LaserScan
 from geometry_msgs.msg  import Point, Quaternion, Twist
 from geometry_msgs.msg  import PoseStamped
 from sensor_msgs.msg    import JointState
+from shared169.planartransform import PlanarTransform
 
 
 MAXDIST = 0.01
@@ -65,6 +68,7 @@ class Autodrive(Node):
             PoseStamped,  'goal_pose', self.cb_gpmsg, 1, callback_group=slowgroup)
         # self.create_subscription(
         #    LaserScan, 'scan', self.cb_scanmsg,  1, callback_group=slowgroup)
+        
 
         # Report and return.
         self.get_logger().info("Autodrive running")
@@ -151,17 +155,46 @@ class Autodrive(Node):
             
     # Goal Pose Message Callback
     def cb_gpmsg(self, msg):
-        # This will run in the fastgroup thread.
+        # This will run in the slowgroup thread.
         # Grab the timestamp, wheel and gyro position/velocities.
+        # Grab the message's time and reference frame.
+        msgtime  = Time().from_msg(msg.header.stamp)
+        msgframe = msg.header.frame_id
+        # grab our pose from the message
+        pose = msg.pose
+        # For ease of processing, convert into a planar transform
+        base2goal = PlanarTransform.fromPose(pose)
+        
+        # Start TF2 Listener
+        self.tfBuffer = tf2_ros.Buffer()
+        tflisten      = tf2_ros.TransformListener(
+            self.tfBuffer, self, spin_thread=True)
+            
         try:
-            self.goal_x = msg.pose.position.x
-            self.goal_y = msg.pose.position.y
-            goal_w = msg.pose.orientation.w
-            goal_z = msg.pose.orientation.z
+            tfmsg = self.tfBuffer.lookup_transform(
+                'odom', 'base', Time(), timeout = Duration(seconds=5.0))
+        except tf2_ros.TransformException as ex:
+            self.get_logger().error("Unable to get TF 'odom' to 'base'")
+            raise ex
+
+        # For ease of processing, convert into a planar transform
+        odom2base = PlanarTransform.fromTransform(tfmsg.transform)
+        # Concatenate
+        odom2goal = odom2base * base2goal # should be planar transform with parent goal and child odom
+        # Now redefine our goal values
+        
+        try:
+            self.goal_x = odom2goal.x()
+            self.goal_y = odom2goal.y()
+            temp_theta = odom2goal.theta()
+            goal_w = np.cos(temp_theta / 2)
+            goal_z = np.sin(temp_theta / 2)
         except:
             self.get_logger().error("Ill-formed /goal_pose message!")
             return
         self.goal_theta = math.atan2(2 * (goal_w * goal_z + self.goal_x * self.goal_y), 1 - 2 * (self.goal_y * self.goal_y + goal_z * goal_z))
+        
+        
 
     # Lidar Scan Message Callback
     def cb_scanmsg(self, msg):

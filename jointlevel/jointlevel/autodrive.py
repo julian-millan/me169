@@ -28,7 +28,7 @@ ANGVEL = 1.3 # 1/4 rad/s
 TDRIVE = 1.5
 TSTOP = 1.0
 ROBOTWIDTH = .2
-STOPDIST = .15
+STOPDIST = .3
 
 #
 #   Custom Node Class
@@ -126,13 +126,11 @@ class Autodrive(Node):
         self.theta = math.atan2(2 * (curr_w * curr_z + self.x * self.y), 1 - 2 * (self.y * self.y + curr_z * curr_z))
         self.interm_theta = math.atan2(self.goal_y - self.y, self.goal_x - self.x)
         # If heading is wrong
-        if np.abs(self.heading_diff()) > MAXHEADDIFF and self.distance() > MAXDIST and not self.blocked:
+        if np.abs(self.heading_diff()) > MAXHEADDIFF and self.distance() > MAXDIST:
             # Change heading
             msg = Twist()
             msg.linear.x = 0.0
             msg.angular.z = -ANGVEL * np.cos(0.5 * self.heading_diff() - (np.pi / 2))
-            #self.get_logger().info("linear diff:")
-            #self.get_logger().info(str(self.distance()))
             self.pubcmd_vel.publish(msg)
             
         elif self.distance() > MAXDIST and not self.blocked:
@@ -142,7 +140,7 @@ class Autodrive(Node):
             msg.linear.x = self.sat_vel()
             self.pubcmd_vel.publish(msg) 
         
-        elif np.abs(self.heading_goal_diff()) > MAXHEADDIFF and self.distance() < MAXDIST and not self.blocked:
+        elif np.abs(self.heading_goal_diff()) > MAXHEADDIFF and self.distance() < MAXDIST:
             # turn in place to the goal
             msg = Twist()
             msg.linear.x = 0.0
@@ -218,19 +216,21 @@ class Autodrive(Node):
         except:
             self.get_logger().error("Ill-formed /scan message!")
             return
-        self.get_logger().info(str(self.angle_incr))
         for idx, dist in enumerate(msg.ranges):
-            angle = self.angle_start + self.angle_incr * idx
-            if angle > np.pi / 2 or angle < 0:
+            if dist > self.max_scan_val or dist < self.min_scan_val:
                 continue
-            point_x = dist * np.arccos(angle)
-            point_y = dist * np.arcsin(angle)
+            angle = self.angle_start + self.angle_incr * idx
+            if angle > 0:
+                angle -= np.pi
+            else:
+                angle += np.pi
+            point_x = dist * np.cos(angle)
+            point_y = dist * np.sin(angle)
             if np.abs(point_x) < ROBOTWIDTH / 2:
                 if point_y > 0 and point_y < STOPDIST:
                     self.blocked = True
-                    self.get_logger().info("blocked")
                     return
-            self.blocked = False
+        self.blocked = False
 
 #
 #   Main Code

@@ -132,7 +132,6 @@ class Autodrive(Node):
         # If heading is wrong
         if np.abs(self.heading_diff()) > MAXHEADDIFF and self.distance() > MAXDIST and self.stop_enum != STOP_TURN_ENUM:
             # Change heading
-            self.get_logger().info('turn to interim heading')
             msg = Twist()
             msg.linear.x = 0.0
             msg.angular.z = -ANGVEL * np.cos(0.5 * self.heading_diff() - (np.pi / 2))
@@ -140,8 +139,6 @@ class Autodrive(Node):
             
         elif self.distance() > MAXDIST and self.stop_enum == DRIVE_ENUM:
             # Move to goal
-            
-            self.get_logger().info('drive')
             msg = Twist()
             msg.angular.z = 0.0
             msg.linear.x = self.sat_vel()
@@ -149,14 +146,12 @@ class Autodrive(Node):
         
         elif np.abs(self.heading_goal_diff()) > MAXHEADDIFF and self.distance() < MAXDIST and self.stop_enum != STOP_TURN_ENUM:
             # turn in place to the goal
-            self.get_logger().info('turn to goal heading')
             msg = Twist()
             msg.linear.x = 0.0
             msg.angular.z = -ANGVEL * np.cos(0.5 * self.heading_goal_diff() - (np.pi / 2))
             self.pubcmd_vel.publish(msg)    
         else:
             # Stay in place
-            self.get_logger().info('in place')
             msg = Twist()
             msg.angular.z = 0.0
             msg.linear.x = 0.0
@@ -238,11 +233,9 @@ class Autodrive(Node):
             point_y = dist * np.sin(angle)
             if np.abs(point_x) < ROBOTWIDTH / 2:
                 if point_y > 0 and point_y < STOPDIST:
-                    self.get_logger().info('in front of bot')
                     self.stop_enum = STOP_DRIVE_ENUM
                     interference = True
             elif np.sqrt(point_x ** 2 + point_y ** 2) < STOPTURNDIST:
-                self.get_logger().info('mad close')
                 self.stop_enum = STOP_TURN_ENUM
                 interference = True
                 return

@@ -29,6 +29,10 @@ TDRIVE = 1.5
 TSTOP = 1.0
 ROBOTWIDTH = .2
 STOPDIST = .3
+STOPTURNDIST = .2
+STOP_ALL_ENUM = 0
+STOP_TURN_ENUM = 1
+DRIVE_ENUM = 2
 
 #
 #   Custom Node Class
@@ -50,7 +54,7 @@ class Autodrive(Node):
         self.max_scan_val = 0.0
         self.min_scan_val = 0
         self.num_points = 0
-        self.blocked = False
+        self.stop_enum = DRIVE_ENUM
         self.angle_start = 0.0
         self.angle_end = 0.0
         self.angle_incr = 0.0
@@ -126,32 +130,37 @@ class Autodrive(Node):
         self.theta = math.atan2(2 * (curr_w * curr_z + self.x * self.y), 1 - 2 * (self.y * self.y + curr_z * curr_z))
         self.interm_theta = math.atan2(self.goal_y - self.y, self.goal_x - self.x)
         # If heading is wrong
-        if np.abs(self.heading_diff()) > MAXHEADDIFF and self.distance() > MAXDIST:
+        if np.abs(self.heading_diff()) > MAXHEADDIFF and self.distance() > MAXDIST and self.stop_enum != STOP_TURN_ENUM:
             # Change heading
+            self.get_logger().info('turn to interim heading')
             msg = Twist()
             msg.linear.x = 0.0
             msg.angular.z = -ANGVEL * np.cos(0.5 * self.heading_diff() - (np.pi / 2))
             self.pubcmd_vel.publish(msg)
             
-        elif self.distance() > MAXDIST and not self.blocked:
+        elif self.distance() > MAXDIST and self.stop_enum == DRIVE_ENUM:
             # Move to goal
+            
+            self.get_logger().info('drive')
             msg = Twist()
             msg.angular.z = 0.0
             msg.linear.x = self.sat_vel()
             self.pubcmd_vel.publish(msg) 
         
-        elif np.abs(self.heading_goal_diff()) > MAXHEADDIFF and self.distance() < MAXDIST:
+        elif np.abs(self.heading_goal_diff()) > MAXHEADDIFF and self.distance() < MAXDIST and self.stop_enum != STOP_TURN_ENUM:
             # turn in place to the goal
+            self.get_logger().info('turn to goal heading')
             msg = Twist()
             msg.linear.x = 0.0
             msg.angular.z = -ANGVEL * np.cos(0.5 * self.heading_goal_diff() - (np.pi / 2))
             self.pubcmd_vel.publish(msg)    
         else:
-             # Stay in place
-             msg = Twist()
-             msg.angular.z = 0.0
-             msg.linear.x = 0.0
-             self.pubcmd_vel.publish(msg)
+            # Stay in place
+            self.get_logger().info('in place')
+            msg = Twist()
+            msg.angular.z = 0.0
+            msg.linear.x = 0.0
+            self.pubcmd_vel.publish(msg)
         
         
             
@@ -216,6 +225,7 @@ class Autodrive(Node):
         except:
             self.get_logger().error("Ill-formed /scan message!")
             return
+        interference = False
         for idx, dist in enumerate(msg.ranges):
             if dist > self.max_scan_val or dist < self.min_scan_val:
                 continue
@@ -228,9 +238,16 @@ class Autodrive(Node):
             point_y = dist * np.sin(angle)
             if np.abs(point_x) < ROBOTWIDTH / 2:
                 if point_y > 0 and point_y < STOPDIST:
-                    self.blocked = True
-                    return
-        self.blocked = False
+                    self.get_logger().info('in front of bot')
+                    self.stop_enum = STOP_DRIVE_ENUM
+                    interference = True
+            elif np.sqrt(point_x ** 2 + point_y ** 2) < STOPTURNDIST:
+                self.get_logger().info('mad close')
+                self.stop_enum = STOP_TURN_ENUM
+                interference = True
+                return
+        if interference == False:
+            self.stop_enum = DRIVE_ENUM
 
 #
 #   Main Code

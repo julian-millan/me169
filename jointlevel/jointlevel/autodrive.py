@@ -21,14 +21,14 @@ from sensor_msgs.msg    import JointState
 from shared169.planartransform import PlanarTransform
 
 
-MAXDIST = 0.01
+MAXDIST = 0.03
 MAXHEADDIFF = 0.1
-LINVEL = 0.4 
-ANGVEL = 1.3 # 1/4 rad/s
-TDRIVE = 1.5
-TSTOP = 1.0
+LINVEL = 0.25
+ANGVEL = 1.3
+TSTOP = 1.1
+TDRIVE = TSTOP + .2
 ROBOTWIDTH = .2
-STOPDIST = .3
+STOPDIST = .1
 STOPTURNDIST = .2
 STOP_ALL_ENUM = 0
 STOP_TURN_ENUM = 1
@@ -58,7 +58,10 @@ class Autodrive(Node):
         self.angle_start = 0.0
         self.angle_end = 0.0
         self.angle_incr = 0.0
-
+        
+        # Initialize trajectory phases
+        self.phase = 0 # Initialize as pointing phase
+        
         # Create the publishers for the wheel commands and the
         # odometry information.
         self.pubcmd_vel = self.create_publisher(Twist, 'cmd_vel', 3)
@@ -97,9 +100,9 @@ class Autodrive(Node):
     
     def sat_vel(self):
         if LINVEL < (self.distance() / TDRIVE):
-            return ANGVEL
-        elif (self.distance() / TDRIVE) < -ANGVEL:
-            return -ANGVEL
+            return LINVEL
+        elif (self.distance() / TDRIVE) < -LINVEL:
+            return -LINVEL
         return (self.distance() / TDRIVE)
         
     
@@ -129,32 +132,46 @@ class Autodrive(Node):
         self.y = curr_y
         self.theta = math.atan2(2 * (curr_w * curr_z + self.x * self.y), 1 - 2 * (self.y * self.y + curr_z * curr_z))
         self.interm_theta = math.atan2(self.goal_y - self.y, self.goal_x - self.x)
+        
         # If heading is wrong
-        if np.abs(self.heading_diff()) > MAXHEADDIFF and self.distance() > MAXDIST and self.stop_enum != STOP_TURN_ENUM:
-            # Change heading
+        if self.phase == 0 and self.stop_enum != STOP_TURN_ENUM:
+            # Change heading to point to the goal
+            self.get_logger().info('header: ')
+            self.get_logger().info(str(self.heading_diff()))
             msg = Twist()
             msg.linear.x = 0.0
             msg.angular.z = -ANGVEL * np.cos(0.5 * self.heading_diff() - (np.pi / 2))
             self.pubcmd_vel.publish(msg)
-            
-        elif self.distance() > MAXDIST and self.stop_enum == DRIVE_ENUM:
+            if np.abs(self.heading_diff()) < MAXHEADDIFF: # we have pointed to the goal point
+                self.phase = 1 # Driving Phase  
+  
+        elif self.phase == 1 and self.stop_enum == DRIVE_ENUM:
             # Move to goal
             msg = Twist()
-            msg.angular.z = 0.0
+            msg.angular.z = -ANGVEL * np.cos(0.5 * self.heading_diff() - (np.pi / 2))
             msg.linear.x = self.sat_vel()
-            self.pubcmd_vel.publish(msg) 
-        
-        elif np.abs(self.heading_goal_diff()) > MAXHEADDIFF and self.distance() < MAXDIST and self.stop_enum != STOP_TURN_ENUM:
+            self.get_logger().info('distance: ')
+            self.get_logger().info(str(self.distance()))
+            self.pubcmd_vel.publish(msg)
+            if self.distance() < MAXDIST: # We are at the goal point
+                self.phase = 2 # Posing phase
+                 
+        elif self.phase == 2 and self.stop_enum != STOP_TURN_ENUM:
             # turn in place to the goal
             msg = Twist()
             msg.linear.x = 0.0
             msg.angular.z = -ANGVEL * np.cos(0.5 * self.heading_goal_diff() - (np.pi / 2))
-            self.pubcmd_vel.publish(msg)    
+            self.pubcmd_vel.publish(msg)
+            if np.abs(self.heading_goal_diff()) < MAXHEADDIFF: # we have pointed to the goal
+                self.phase = 3 # Stand still
         else:
-            # Stay in place
+            # Stay in place, all phases are false or we are at an obstalce
+            self.get_logger().info('goal/too close')
             msg = Twist()
             msg.angular.z = 0.0
             msg.linear.x = 0.0
+            if self.distance() > MAXDIST: # We have a new goal point
+               self.phase = 0 # Go back to the start, pointing phase
             self.pubcmd_vel.publish(msg)
         
         
@@ -168,37 +185,52 @@ class Autodrive(Node):
         msgframe = msg.header.frame_id
         # grab our pose from the message
         pose = msg.pose
-        # For ease of processing, convert into a planar transform
-        base2goal = PlanarTransform.fromPose(pose)
         
-        # Start TF2 Listener
-        self.tfBuffer = tf2_ros.Buffer()
-        tflisten      = tf2_ros.TransformListener(
-            self.tfBuffer, self, spin_thread=True)
+        if msgframe == 'odom': # no need to transform
+            odom2goal = PlanarTransform.fromPose(pose)
+            try:
+                self.goal_x = odom2goal.x()
+                self.goal_y = odom2goal.y()
+                temp_theta = odom2goal.theta()
+                goal_w = np.cos(temp_theta / 2)
+                goal_z = np.sin(temp_theta / 2)
+            except:
+                self.get_logger().error("Ill-formed /goal_pose message!")
+                return
+            self.goal_theta = math.atan2(2 * (goal_w * goal_z + self.goal_x * self.goal_y), 1 - 2 * (self.goal_y * self.goal_y + goal_z * goal_z))
             
-        try:
-            tfmsg = self.tfBuffer.lookup_transform(
-                'odom', 'base', Time(), timeout = Duration(seconds=5.0))
-        except tf2_ros.TransformException as ex:
-            self.get_logger().error("Unable to get TF 'odom' to 'base'")
-            raise ex
-
-        # For ease of processing, convert into a planar transform
-        odom2base = PlanarTransform.fromTransform(tfmsg.transform)
-        # Concatenate
-        odom2goal = odom2base * base2goal # should be planar transform with parent goal and child odom
-        # Now redefine our goal values
+        else: # need to get a transform into odom   
+            # For ease of processing, convert into a planar transform
+            frame2goal = PlanarTransform.fromPose(pose)
         
-        try:
-            self.goal_x = odom2goal.x()
-            self.goal_y = odom2goal.y()
-            temp_theta = odom2goal.theta()
-            goal_w = np.cos(temp_theta / 2)
-            goal_z = np.sin(temp_theta / 2)
-        except:
-            self.get_logger().error("Ill-formed /goal_pose message!")
-            return
-        self.goal_theta = math.atan2(2 * (goal_w * goal_z + self.goal_x * self.goal_y), 1 - 2 * (self.goal_y * self.goal_y + goal_z * goal_z))
+            # Start TF2 Listener
+            self.tfBuffer = tf2_ros.Buffer()
+            tflisten      = tf2_ros.TransformListener(
+                self.tfBuffer, self, spin_thread=True)
+           
+            try:
+                tfmsg = self.tfBuffer.lookup_transform(
+                'odom', msgframe, Time(), timeout = Duration(seconds=5.0))
+            except tf2_ros.TransformException as ex:
+                self.get_logger().error("Unable to get TF 'odom' to 'base'")
+                raise ex
+
+            # For ease of processing, convert into a planar transform
+            odom2frame = PlanarTransform.fromTransform(tfmsg.transform)
+            # Concatenate
+            odom2goal = odom2frame * frame2goal # should be planar transform with parent goal and child odom
+            # Now redefine our goal values
+        
+            try:
+                self.goal_x = odom2goal.x()
+                self.goal_y = odom2goal.y()
+                temp_theta = odom2goal.theta()
+                goal_w = np.cos(temp_theta / 2)
+                goal_z = np.sin(temp_theta / 2)
+            except:
+                self.get_logger().error("Ill-formed /goal_pose message!")
+                return
+            self.goal_theta = math.atan2(2 * (goal_w * goal_z + self.goal_x * self.goal_y), 1 - 2 * (self.goal_y * self.goal_y + goal_z * goal_z))
         
         
 
@@ -233,9 +265,9 @@ class Autodrive(Node):
             point_y = dist * np.sin(angle)
             if np.abs(point_x) < ROBOTWIDTH / 2:
                 if point_y > 0 and point_y < STOPDIST:
-                    self.stop_enum = STOP_DRIVE_ENUM
+                    self.stop_enum = STOP_ALL_ENUM
                     interference = True
-            elif np.sqrt(point_x ** 2 + point_y ** 2) < STOPTURNDIST:
+            if np.sqrt(point_x ** 2 + point_y ** 2) < STOPTURNDIST:
                 self.stop_enum = STOP_TURN_ENUM
                 interference = True
                 return

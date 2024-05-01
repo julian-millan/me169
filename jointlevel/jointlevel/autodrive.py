@@ -136,8 +136,6 @@ class Autodrive(Node):
         # If heading is wrong
         if self.phase == 0 and self.stop_enum != STOP_TURN_ENUM:
             # Change heading to point to the goal
-            self.get_logger().info('header: ')
-            self.get_logger().info(str(self.heading_diff()))
             msg = Twist()
             msg.linear.x = 0.0
             msg.angular.z = -ANGVEL * np.cos(0.5 * self.heading_diff() - (np.pi / 2))
@@ -150,8 +148,6 @@ class Autodrive(Node):
             msg = Twist()
             msg.angular.z = -ANGVEL * np.cos(0.5 * self.heading_diff() - (np.pi / 2))
             msg.linear.x = self.sat_vel()
-            self.get_logger().info('distance: ')
-            self.get_logger().info(str(self.distance()))
             self.pubcmd_vel.publish(msg)
             if self.distance() < MAXDIST: # We are at the goal point
                 self.phase = 2 # Posing phase
@@ -165,8 +161,7 @@ class Autodrive(Node):
             if np.abs(self.heading_goal_diff()) < MAXHEADDIFF: # we have pointed to the goal
                 self.phase = 3 # Stand still
         else:
-            # Stay in place, all phases are false or we are at an obstalce
-            self.get_logger().info('goal/too close')
+            # Stay in place, all phases are false or we are at an obstacle
             msg = Twist()
             msg.angular.z = 0.0
             msg.linear.x = 0.0

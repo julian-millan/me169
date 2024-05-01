@@ -78,10 +78,18 @@ def generate_launch_description():
     package        = 'jointlevel',
     executable     = 'gyro')
     
+    # Configure a node for autodrive
     node_autodrive = Node(
     name           = 'autodrive',
     package        = 'jointlevel',
     executable     = 'autodrive')
+    
+    # Configure a node for localization
+    node_localization = Node(
+    name           = 'localization',
+    package        = 'localizationlevel',
+    executable     = 'localize')
+    
     
     # Configure the standard lidar node.
     # Remap /scanoriginal as the scan data.
@@ -122,6 +130,7 @@ def generate_launch_description():
         node_wheelcommandplus,
         node_gyro,
         node_autodrive,
+        node_localization,
         node_lidar,
         node_lidarfix
     ])

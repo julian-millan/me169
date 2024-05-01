@@ -14,7 +14,7 @@ setup(
     install_requires=['setuptools'],
     zip_safe=True,
     maintainer='daft',
-    maintainer_email='DAFT@DAFTPUNK',
+    maintainer_email='DAFT@DAFTPUNK.org',
     description='TODO: Package description',
     license='TODO: License declaration',
     tests_require=['pytest'],

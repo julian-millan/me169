@@ -74,6 +74,10 @@ class Localize(Node):
         # Subscribe to scan
         self.create_subscription(
             LaserScan, 'scan', self.cb_scanmsg,  1, callback_group=slowgroup)
+        
+        # Subscrbe to 2D Post Estimate    
+        self.create_subscription(
+            PoseStamped,  'clicked_point', self.cb_estmsg, 1, callback_group=slowgroup) # Right now we are guessing the name of this
      
      
     # Shutdown
@@ -117,8 +121,6 @@ class Localize(Node):
     def cb_scanmsg(self, msg):
         # This will run in the slowgroup thread.
         # Grab the timestamp, wheel and gyro position/velocities.
-        # This will run in the fastgroup thread.
-        # Grab the timestamp, wheel and gyro position/velocities.
         # DO NOT PROCESS SCAN DATA FOR NOW
         try:
              timestamp = msg.header.stamp
@@ -139,7 +141,25 @@ class Localize(Node):
         trans.child_frame_id          = 'odom'
         # simply broadcast the map to odom frame to TF
         trans.transform = self.identity.toTransform()
-        self.tfbroadcaster.sendTransform(trans)         
+        self.tfbroadcaster.sendTransform(trans)   
+    
+    def cb_estmsg(self, msg):
+        # This will run in the slowgroup thread.
+        try:
+            timestamp = msg.header.stamp
+        
+        except:
+            self.get_logger().error("Ill-formed /clicked_point message!")
+            return
+        # Create the transform and broadcast (reuse the time stamp).
+        trans = TransformStamped()
+        trans.header.stamp            = timestamp
+        trans.header.frame_id         = 'map'
+        trans.child_frame_id          = 'odom'
+        # simply broadcast the map to odom frame to TF
+        trans.transform = self.identity.toTransform()
+        self.tfbroadcaster.sendTransform(trans)
+          
         
  
  

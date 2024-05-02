@@ -20,6 +20,9 @@ from geometry_msgs.msg  import PoseStamped
 from sensor_msgs.msg    import JointState
 from shared169.planartransform import PlanarTransform
 
+from tf2_ros            import TransformBroadcaster
+from geometry_msgs.msg  import TransformStamped, Vector3
+
 
 #
 #   Custom Node Class
@@ -51,22 +54,22 @@ class Localize(Node):
         self.tfbroadcaster = TransformBroadcaster(self) 
         
         # Initialize transform from map to odom frame
-        try:
-            tfmsg = self.tfBuffer.lookup_transform(
-            'map', 'odom', Time(), timeout = Duration(seconds=5.0))
-        except tf2_ros.TransformException as ex:
-            self.get_logger().error("Unable to get TF 'map' to 'odom'")
-            raise ex
+        #try:
+        #    tfmsg = self.tfBuffer.lookup_transform(
+        #    'map', 'odom', Time(), timeout = Duration(seconds=5.0))
+        #except tf2_ros.TransformException as ex:
+        #    self.get_logger().error("Unable to get TF 'map' to 'odom'")
+        #    raise ex
         
         # Store this as an identity transform
-        self.identity = PlanarTransform.fromTransform(tfmsg.transform)
+        self.identity = PlanarTransform.unity()
         
         # Start subscriber to odom
         self.create_subscription(
             Odometry,  'odom', self.cb_odommsg, 10, callback_group=fastgroup)
         
         # Start pose publisher
-        self.pubpose = self.create_publisher(PoseStamped, 'goal_pose', 1)
+        self.pubpose = self.create_publisher(PoseStamped, 'pose', 1)
         
         # Subscribe to scan
         self.create_subscription(
@@ -103,6 +106,7 @@ class Localize(Node):
         # Create pose message
         pose_msg = PoseStamped()
         pose_msg.header.stamp = timestamp
+        pose_msg.header.frame_id = 'map'
         pose_msg.pose = map2base.toPose()
         # Publish pose message
         self.pubpose.publish(pose_msg)

@@ -78,8 +78,13 @@ class Autodrive(Node):
         #   /odom arrives at 50Hz and has to process quickly.
         #   /scan arrives at  8Hz and may take more time.
         # Note we buffer more message for the fast group (just in case).
+        
+        #self.create_subscription(
+        #    Odometry,  'odom', self.cb_odommsg, 10, callback_group=fastgroup)
+        
+        # Update to use our pose message from localize rather than odom
         self.create_subscription(
-            Odometry,  'odom', self.cb_odommsg, 10, callback_group=fastgroup)
+            PoseStamped,  'pose', self.cb_pmsg, 1, callback_group=fastgroup)
         self.create_subscription(
             PoseStamped,  'goal_pose', self.cb_gpmsg, 1, callback_group=slowgroup)
         self.create_subscription(
@@ -113,20 +118,20 @@ class Autodrive(Node):
         self.destroy_node()
 
 
-    # Odometry Message Callback
-    def cb_odommsg(self, msg):
+    # Localize Pose Message Callback
+    def cb_pmsg(self, msg):
         # This will run in the fastgroup thread.
         # Grab the timestamp, wheel and gyro position/velocities.
         try:
             timestamp = msg.header.stamp
             header_frame_id = msg.header.frame_id
-            child_frame_id = msg.child_frame_id
-            curr_x = msg.pose.pose.position.x
-            curr_y = msg.pose.pose.position.y
-            curr_z = msg.pose.pose.orientation.z
-            curr_w = msg.pose.pose.orientation.w
+            #child_frame_id = msg.child_frame_id
+            curr_x = msg.pose.position.x
+            curr_y = msg.pose.position.y
+            curr_z = msg.pose.orientation.z
+            curr_w = msg.pose.orientation.w
         except:
-            self.get_logger().error("Ill-formed /odom message!")
+            self.get_logger().error("Ill-formed /pose message!")
             return
         self.x = curr_x
         self.y = curr_y
@@ -181,12 +186,12 @@ class Autodrive(Node):
         # grab our pose from the message
         pose = msg.pose
         
-        if msgframe == 'odom': # no need to transform
-            odom2goal = PlanarTransform.fromPose(pose)
+        if msgframe == 'map': # no need to transform
+            map2goal = PlanarTransform.fromPose(pose)
             try:
-                self.goal_x = odom2goal.x()
-                self.goal_y = odom2goal.y()
-                temp_theta = odom2goal.theta()
+                self.goal_x = map2goal.x()
+                self.goal_y = map2goal.y()
+                temp_theta = map2goal.theta()
                 goal_w = np.cos(temp_theta / 2)
                 goal_z = np.sin(temp_theta / 2)
             except:
@@ -194,7 +199,7 @@ class Autodrive(Node):
                 return
             self.goal_theta = math.atan2(2 * (goal_w * goal_z + self.goal_x * self.goal_y), 1 - 2 * (self.goal_y * self.goal_y + goal_z * goal_z))
             
-        else: # need to get a transform into odom   
+        else: # need to get a transform into map   
             # For ease of processing, convert into a planar transform
             frame2goal = PlanarTransform.fromPose(pose)
         
@@ -205,21 +210,21 @@ class Autodrive(Node):
            
             try:
                 tfmsg = self.tfBuffer.lookup_transform(
-                'odom', msgframe, Time(), timeout = Duration(seconds=5.0))
+                'map', msgframe, Time(), timeout = Duration(seconds=5.0))
             except tf2_ros.TransformException as ex:
-                self.get_logger().error("Unable to get TF 'odom' to 'base'")
+                self.get_logger().error("Unable to get TF 'map' to 'base'")
                 raise ex
 
             # For ease of processing, convert into a planar transform
-            odom2frame = PlanarTransform.fromTransform(tfmsg.transform)
+            map2frame = PlanarTransform.fromTransform(tfmsg.transform)
             # Concatenate
-            odom2goal = odom2frame * frame2goal # should be planar transform with parent goal and child odom
+            map2goal = map2frame * frame2goal # should be planar transform with parent goal and child odom
             # Now redefine our goal values
         
             try:
-                self.goal_x = odom2goal.x()
-                self.goal_y = odom2goal.y()
-                temp_theta = odom2goal.theta()
+                self.goal_x = map2goal.x()
+                self.goal_y = map2goal.y()
+                temp_theta = map2goal.theta()
                 goal_w = np.cos(temp_theta / 2)
                 goal_z = np.sin(temp_theta / 2)
             except:

@@ -17,6 +17,7 @@ from nav_msgs.msg               import Odometry
 from sensor_msgs.msg            import LaserScan
 from geometry_msgs.msg  import Point, Quaternion, Twist
 from geometry_msgs.msg  import PoseStamped
+from geometry_msgs.msg  import PoseWithCovarianceStamped
 from sensor_msgs.msg    import JointState
 from shared169.planartransform import PlanarTransform
 
@@ -61,8 +62,8 @@ class Localize(Node):
         #    self.get_logger().error("Unable to get TF 'map' to 'odom'")
         #    raise ex
         
-        # Store this as an identity transform
-        self.identity = PlanarTransform.unity()
+        # Initialize map2odom as an identity transform
+        self.map2odom = PlanarTransform.unity()
         
         # Start subscriber to odom
         self.create_subscription(
@@ -77,7 +78,7 @@ class Localize(Node):
         
         # Subscrbe to 2D Post Estimate    
         self.create_subscription(
-            PoseStamped,  'clicked_point', self.cb_estmsg, 1, callback_group=slowgroup) # Right now we are guessing the name of this
+            PoseWithCovarianceStamped, 'initialpose', self.cb_estmsg, 1, callback_group=slowgroup) # Right now we are guessing the name of this
      
      
     # Shutdown
@@ -102,10 +103,10 @@ class Localize(Node):
             return
         
         # Create base in odom frame transform object
-        odom2base = PlanarTransform.basic(curr_x, curr_y, 2.0 * math.atan2(curr_z, curr_w))
+        odom2base = PlanarTransform.fromPose(msg.pose.pose) 
         
         # determine the robot pose (base frame) in the map frame
-        map2base = self.identity * odom2base
+        map2base = self.map2odom * odom2base
         
         # Create pose message
         pose_msg = PoseStamped()
@@ -140,24 +141,51 @@ class Localize(Node):
         trans.header.frame_id         = 'map'
         trans.child_frame_id          = 'odom'
         # simply broadcast the map to odom frame to TF
-        trans.transform = self.identity.toTransform()
+        trans.transform = self.map2odom.toTransform()
         self.tfbroadcaster.sendTransform(trans)   
+
     
     def cb_estmsg(self, msg):
         # This will run in the slowgroup thread.
+        map2base_pose = PoseStamped()
         try:
             timestamp = msg.header.stamp
         
         except:
-            self.get_logger().error("Ill-formed /clicked_point message!")
+            self.get_logger().error("Ill-formed /initialpose message!")
             return
+        # Start TF2 Listener to find odom2base
+        self.tfBuffer = tf2_ros.Buffer()
+        tflisten      = tf2_ros.TransformListener(
+            self.tfBuffer, self, spin_thread=True)
+          
+        try:
+            tfmsg = self.tfBuffer.lookup_transform(
+            'odom', 'base', Time(), timeout = Duration(seconds=5.0))
+        except tf2_ros.TransformException as ex:
+            self.get_logger().error("Unable to get TF 'map' to 'base'")
+            raise ex
+        
+        # For ease of processing, convert into a planar transform
+        odom2base = PlanarTransform.fromTransform(tfmsg.transform)
+        map2base_pose.pose = msg.pose.pose
+        map2base = PlanarTransform.fromPose(map2base_pose.pose)
+
+        # map2base = map2odom * odom2base
+        base2odom = odom2base.inv()
+        map2odom = map2base * base2odom
+        
+        # Update our new framing
+        self.map2odom = map2odom
+          
         # Create the transform and broadcast (reuse the time stamp).
         trans = TransformStamped()
         trans.header.stamp            = timestamp
         trans.header.frame_id         = 'map'
         trans.child_frame_id          = 'odom'
-        # simply broadcast the map to odom frame to TF
-        trans.transform = self.identity.toTransform()
+        
+        # publish map2odom
+        trans.transform = map2odom.toTransform()
         self.tfbroadcaster.sendTransform(trans)
           
         

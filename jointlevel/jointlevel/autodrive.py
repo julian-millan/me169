@@ -21,11 +21,11 @@ from sensor_msgs.msg    import JointState
 from shared169.planartransform import PlanarTransform
 
 
-MAXDIST = 0.03
+MAXDIST = 0.05
 MAXHEADDIFF = 0.1
-LINVEL = 0.25
+LINVEL = 0.2
 ANGVEL = 0.7
-TSTOP = 1.1
+TSTOP = 1.3
 TDRIVE = TSTOP + .2
 ROBOTWIDTH = .2
 STOPDIST = .1

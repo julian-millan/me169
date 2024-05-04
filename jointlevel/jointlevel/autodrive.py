@@ -24,7 +24,7 @@ from shared169.planartransform import PlanarTransform
 MAXDIST = 0.03
 MAXHEADDIFF = 0.1
 LINVEL = 0.25
-ANGVEL = 1.3
+ANGVEL = 0.7
 TSTOP = 1.1
 TDRIVE = TSTOP + .2
 ROBOTWIDTH = .2
@@ -98,10 +98,16 @@ class Autodrive(Node):
         return math.sqrt((self.x - self.goal_x) ** 2 + (self.y - self.goal_y) ** 2)
         
     def heading_diff(self):
-        return (self.interm_theta - self.theta) - 2 * np.pi * np.round((self.interm_theta - self.theta) / (2 * np.pi))
+        diff = (self.interm_theta - self.theta) - 2 * np.pi * np.round((self.interm_theta - self.theta) / (2 * np.pi))
+        if np.abs(diff) > np.pi:
+            diff = np.sign(diff) * np.mod(diff, np.pi) # make sure our heading is always within the right range of pi to -pi
+        return diff
     
     def heading_goal_diff(self):
-        return (self.goal_theta - self.theta) - 2 * np.pi * np.round((self.goal_theta - self.theta) / (2 * np.pi))
+        diff = (self.goal_theta - self.theta) - 2 * np.pi * np.round((self.goal_theta - self.theta) / (2 * np.pi))
+        if np.abs(diff) > np.pi:
+            diff = np.sign(diff) * np.mod(diff, np.pi) # make sure our heading is always within the right range of pi to -pi
+        return diff
     
     def sat_vel(self):
         if LINVEL < (self.distance() / TDRIVE):
@@ -109,6 +115,20 @@ class Autodrive(Node):
         elif (self.distance() / TDRIVE) < -LINVEL:
             return -LINVEL
         return (self.distance() / TDRIVE)
+    
+    def ang_vel(self):
+        if self.phase == 2: # us theta for the goal
+            if ANGVEL < (self.heading_goal_diff() / TDRIVE):
+                return ANGVEL
+            if (self.heading_goal_diff() / TDRIVE) < -ANGVEL:
+                return -ANGVEL
+            return (self.heading_goal_diff() / TDRIVE)
+        else:
+            if ANGVEL < (self.heading_diff() / TDRIVE):
+                return ANGVEL
+            if (self.heading_diff() / TDRIVE) < -ANGVEL:
+                return -ANGVEL
+            return (self.heading_diff() / TDRIVE)
         
     
 
@@ -138,12 +158,15 @@ class Autodrive(Node):
         self.theta = math.atan2(2 * (curr_w * curr_z + self.x * self.y), 1 - 2 * (self.y * self.y + curr_z * curr_z))
         self.interm_theta = math.atan2(self.goal_y - self.y, self.goal_x - self.x)
         
+        self.get_logger().info('Heading: %.2f' % self.heading_diff())
+        self.get_logger().info('Current phase: %d' % self.phase)
+        
         # If heading is wrong
         if self.phase == 0 and self.stop_enum != STOP_TURN_ENUM:
             # Change heading to point to the goal
             msg = Twist()
             msg.linear.x = 0.0
-            msg.angular.z = -ANGVEL * np.cos(0.5 * self.heading_diff() - (np.pi / 2))
+            msg.angular.z = -self.ang_vel()
             self.pubcmd_vel.publish(msg)
             if np.abs(self.heading_diff()) < MAXHEADDIFF: # we have pointed to the goal point
                 self.phase = 1 # Driving Phase  
@@ -151,7 +174,7 @@ class Autodrive(Node):
         elif self.phase == 1 and self.stop_enum == DRIVE_ENUM:
             # Move to goal
             msg = Twist()
-            msg.angular.z = -ANGVEL * np.cos(0.5 * self.heading_diff() - (np.pi / 2))
+            msg.angular.z = -self.ang_vel()
             msg.linear.x = self.sat_vel()
             self.pubcmd_vel.publish(msg)
             if self.distance() < MAXDIST: # We are at the goal point
@@ -161,10 +184,18 @@ class Autodrive(Node):
             # turn in place to the goal
             msg = Twist()
             msg.linear.x = 0.0
-            msg.angular.z = -ANGVEL * np.cos(0.5 * self.heading_goal_diff() - (np.pi / 2))
+            msg.angular.z = -self.ang_vel()
             self.pubcmd_vel.publish(msg)
             if np.abs(self.heading_goal_diff()) < MAXHEADDIFF: # we have pointed to the goal
                 self.phase = 3 # Stand still
+                
+        elif self.stop_enum == STOP_ALL_ENUM or self.stop_enum == STOP_TURN_ENUM:
+            msg = Twist()
+            msg.linear.x = 0.0
+            msg.angular.z = 0.0
+            self.get_logger().info("At an obstacle")
+            self.pubcmd_vel.publish(msg) # We need to stay in place, but keep whatever phase we were in
+            
         else:
             # Stay in place, all phases are false or we are at an obstacle
             msg = Twist()

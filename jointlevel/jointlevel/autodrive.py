@@ -28,8 +28,8 @@ ANGVEL = 0.7
 TSTOP = 1.3
 TDRIVE = TSTOP + .2
 ROBOTWIDTH = .2
-STOPDIST = .1
-STOPTURNDIST = .2
+STOPDIST = .325
+STOPTURNDIST = .1
 STOP_ALL_ENUM = 0
 STOP_TURN_ENUM = 1
 DRIVE_ENUM = 2
@@ -142,6 +142,7 @@ class Autodrive(Node):
     def cb_pmsg(self, msg):
         # This will run in the fastgroup thread.
         # Grab the timestamp, wheel and gyro position/velocities.
+        pose_transform = map2goal = PlanarTransform.fromPose(msg.pose)
         try:
             timestamp = msg.header.stamp
             header_frame_id = msg.header.frame_id
@@ -155,11 +156,10 @@ class Autodrive(Node):
             return
         self.x = curr_x
         self.y = curr_y
-        self.theta = math.atan2(2 * (curr_w * curr_z + self.x * self.y), 1 - 2 * (self.y * self.y + curr_z * curr_z))
+        self.theta = pose_transform.theta()
         self.interm_theta = math.atan2(self.goal_y - self.y, self.goal_x - self.x)
-        
-        self.get_logger().info('Heading: %.2f' % self.heading_diff())
-        self.get_logger().info('Current phase: %d' % self.phase)
+    
+        #self.get_logger().info('Current phase: %d' % self.phase)
         
         # If heading is wrong
         if self.phase == 0 and self.stop_enum != STOP_TURN_ENUM:
@@ -168,7 +168,8 @@ class Autodrive(Node):
             msg.linear.x = 0.0
             msg.angular.z = -self.ang_vel()
             self.pubcmd_vel.publish(msg)
-            if np.abs(self.heading_diff()) < MAXHEADDIFF: # we have pointed to the goal point
+            #self.get_logger().info('Heading: %.2f' % self.heading_diff())
+            if np.abs(self.heading_diff()) < MAXHEADDIFF * 0.85: # we have pointed to the goal point, we want a more exact point initially
                 self.phase = 1 # Driving Phase  
   
         elif self.phase == 1 and self.stop_enum == DRIVE_ENUM:
@@ -177,6 +178,7 @@ class Autodrive(Node):
             msg.angular.z = -self.ang_vel()
             msg.linear.x = self.sat_vel()
             self.pubcmd_vel.publish(msg)
+            #self.get_logger().info('Heading: %.2f' % self.heading_diff())
             if self.distance() < MAXDIST: # We are at the goal point
                 self.phase = 2 # Posing phase
                  
@@ -186,6 +188,7 @@ class Autodrive(Node):
             msg.linear.x = 0.0
             msg.angular.z = -self.ang_vel()
             self.pubcmd_vel.publish(msg)
+            #self.get_logger().info('Heading: %.2f' % self.heading_goal_diff())
             if np.abs(self.heading_goal_diff()) < MAXHEADDIFF: # we have pointed to the goal
                 self.phase = 3 # Stand still
                 
@@ -201,8 +204,6 @@ class Autodrive(Node):
             msg = Twist()
             msg.angular.z = 0.0
             msg.linear.x = 0.0
-            if self.distance() > MAXDIST: # We have a new goal point
-               self.phase = 0 # Go back to the start, pointing phase
             self.pubcmd_vel.publish(msg)
         
         
@@ -217,6 +218,8 @@ class Autodrive(Node):
         # grab our pose from the message
         pose = msg.pose
         
+        self.phase = 0 # Reset back to zero
+        
         if msgframe == 'map': # no need to transform
             map2goal = PlanarTransform.fromPose(pose)
             try:
@@ -228,7 +231,7 @@ class Autodrive(Node):
             except:
                 self.get_logger().error("Ill-formed /goal_pose message!")
                 return
-            self.goal_theta = math.atan2(2 * (goal_w * goal_z + self.goal_x * self.goal_y), 1 - 2 * (self.goal_y * self.goal_y + goal_z * goal_z))
+            self.goal_theta = temp_theta
             
         else: # need to get a transform into map   
             # For ease of processing, convert into a planar transform
@@ -261,7 +264,7 @@ class Autodrive(Node):
             except:
                 self.get_logger().error("Ill-formed /goal_pose message!")
                 return
-            self.goal_theta = math.atan2(2 * (goal_w * goal_z + self.goal_x * self.goal_y), 1 - 2 * (self.goal_y * self.goal_y + goal_z * goal_z))
+            self.goal_theta = temp_theta
         
         
 
@@ -289,9 +292,9 @@ class Autodrive(Node):
                 continue
             angle = self.angle_start + self.angle_incr * idx
             if angle > 0:
-                angle -= np.pi
+                angle -=  (np.pi / 2)
             else:
-                angle += np.pi
+                angle += 3 * (np.pi / 2)
             point_x = dist * np.cos(angle)
             point_y = dist * np.sin(angle)
             if np.abs(point_x) < ROBOTWIDTH / 2:

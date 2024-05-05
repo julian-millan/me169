@@ -9,11 +9,12 @@ import numpy as np
 import tf2_ros
 
 from rclpy.node                 import Node
+from rclpy.qos                  import QoSProfile, DurabilityPolicy
 from rclpy.time                 import Time, Duration
 from rclpy.executors            import MultiThreadedExecutor
 from rclpy.callback_groups      import MutuallyExclusiveCallbackGroup
 
-from nav_msgs.msg               import Odometry
+from nav_msgs.msg               import Odometry, OccupancyGrid
 from sensor_msgs.msg            import LaserScan
 from geometry_msgs.msg  import Point, Quaternion, Twist
 from geometry_msgs.msg  import PoseStamped
@@ -24,6 +25,11 @@ from shared169.planartransform import PlanarTransform
 from tf2_ros            import TransformBroadcaster
 from geometry_msgs.msg  import TransformStamped, Vector3
 
+
+# No idea if any of these numbers are right yet
+DT = 0
+T_LOCALIZE = 1.0
+UPDATE_FRACTION = DT / T_LOCALIZE
 
 #
 #   Custom Node Class
@@ -39,6 +45,9 @@ class Localize(Node):
         self.y = 0.0
         self.theta = 0.0
         
+        # Initialize map message data
+        self.map_data = None
+        
         # Create different callback groups, each for a different thread.
         # For example, one for "fast" another for "slow" callbacks.  As
         # such, a slow callback will not block a fast callback!  Within
@@ -50,17 +59,17 @@ class Localize(Node):
         self.tfBuffer = tf2_ros.Buffer()
         tflisten      = tf2_ros.TransformListener(
             self.tfBuffer, self, spin_thread=True)
-            
-        # Initialize the transform broadcaster
-        self.tfbroadcaster = TransformBroadcaster(self) 
         
-        # Initialize transform from map to odom frame
-        #try:
-        #    tfmsg = self.tfBuffer.lookup_transform(
-        #    'map', 'odom', Time(), timeout = Duration(seconds=5.0))
-        #except tf2_ros.TransformException as ex:
-        #    self.get_logger().error("Unable to get TF 'map' to 'odom'")
-        #    raise ex
+        # Start another one for map to lidar
+        self.tfBuffer_lidar = tf2_ros.Buffer()
+        tflisten      = tf2_ros.TransformListener(
+            self.tfBuffer_lidar, self, spin_thread=True)
+        
+            
+        # Initialize the transform broadcasters
+        self.tfbroadcaster = TransformBroadcaster(self) 
+        self.tfbroadcaster_lidar = TransformBroadcaster(self) 
+        
         
         # Initialize map2odom as an identity transform
         self.map2odom = PlanarTransform.unity()
@@ -79,6 +88,14 @@ class Localize(Node):
         # Subscrbe to 2D Post Estimate    
         self.create_subscription(
             PoseWithCovarianceStamped, 'initialpose', self.cb_estmsg, 1, callback_group=slowgroup) # Right now we are guessing the name of this
+            
+        # Create a subscriber for the map data.  Note this topic uses
+        # a quality of service with durability TRANSIENT_LOCAL
+        # allowing new subscribers to get the last sent message.
+        quality = QoSProfile(durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                             depth=1)
+        self.create_subscription(
+            OccupancyGrid, '/map', self.cb_mapmsg, quality)
      
      
     # Shutdown
@@ -125,26 +142,43 @@ class Localize(Node):
         # DO NOT PROCESS SCAN DATA FOR NOW
         try:
              timestamp = msg.header.stamp
-        #    self.max_scan_val = msg.range_max
-        #    self.min_scan_val = msg.range_min
-        #    self.num_points = len(msg.ranges)
-        #    self.angle_start = msg.angle_min
-        #    self.angle_end = msg.angle_max
-        #    self.angle_incr = msg.angle_increment
-        #    
+             self.max_scan_val = msg.range_max
+             self.min_scan_val = msg.range_min
+             self.num_points = len(msg.ranges)
+             self.angle_start = msg.angle_min
+             self.angle_end = msg.angle_max
+             self.angle_incr = msg.angle_increment            
         except:
             self.get_logger().error("Ill-formed /scan message!")
-            return       
+            return
+            
+        # Start TF2 Listener to find map2lidar
+        self.tfBuffer_lidar = tf2_ros.Buffer()
+        tflisten      = tf2_ros.TransformListener(
+            self.tfBuffer_lidar, self, spin_thread=True)
+        # Try to find transform
+        try:
+            tfmsg = self.tfBuffer_lidar.lookup_transform(
+            'odom', 'lidar', Time(), timeout = Duration(seconds=5.0))
+        except tf2_ros.TransformException as ex:
+            self.get_logger().error("Unable to get TF 'map' to 'base'")
+            raise ex
+        
+        # Create a map to lidar transform   
+        odom2lidar = PlanarTransform.fromTransform(tfmsg.transform)  
+        map2lidar = self.map2odom * odom2lidar
+          
         # Create the transform and broadcast (reuse the time stamp).
         trans = TransformStamped()
         trans.header.stamp            = timestamp
         trans.header.frame_id         = 'map'
-        trans.child_frame_id          = 'odom'
+        trans.child_frame_id          = 'lidar'
         # simply broadcast the map to odom frame to TF
-        trans.transform = self.map2odom.toTransform()
-        self.tfbroadcaster.sendTransform(trans)   
+        trans.transform = map2lidar.toTransform()
+        self.tfbroadcaster_lidar.sendTransform(trans)   
 
     
+    # Estimated Pose Message Callback
     def cb_estmsg(self, msg):
         # This will run in the slowgroup thread.
         map2base_pose = PoseStamped()
@@ -154,6 +188,7 @@ class Localize(Node):
         except:
             self.get_logger().error("Ill-formed /initialpose message!")
             return
+            
         # Start TF2 Listener to find odom2base
         self.tfBuffer = tf2_ros.Buffer()
         tflisten      = tf2_ros.TransformListener(
@@ -187,6 +222,24 @@ class Localize(Node):
         # publish map2odom
         trans.transform = map2odom.toTransform()
         self.tfbroadcaster.sendTransform(trans)
+     
+    # Map Message Callback    
+    def cb_mapmsg(self, mapmsg):
+
+        # Grab the map info.
+        width    = mapmsg.info.width
+        height   = mapmsg.info.height
+        res      = mapmsg.info.resolution
+        map2grid = PlanarTransform.fromPose(mapmsg.info.origin)
+
+        # Report.
+        self.get_logger().info("Received the map: %dx%d" % (width, height))
+        self.get_logger().info("  resolution %4.3fm -> %5.3fm x %5.3fm" %
+                               (res, res * width, res * height))
+        self.get_logger().info("  grid origin at %s" % map2grid)
+        
+        # Store the map data for now
+        self.map_data = mapmsg.data
           
         
  

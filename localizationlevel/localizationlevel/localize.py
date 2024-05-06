@@ -60,11 +60,6 @@ class Localize(Node):
         tflisten      = tf2_ros.TransformListener(
             self.tfBuffer, self, spin_thread=True)
         
-        # Start another one for map to lidar
-        self.tfBuffer_lidar = tf2_ros.Buffer()
-        tflisten      = tf2_ros.TransformListener(
-            self.tfBuffer_lidar, self, spin_thread=True)
-        
             
         # Initialize the transform broadcasters
         self.tfbroadcaster = TransformBroadcaster(self) 
@@ -152,21 +147,17 @@ class Localize(Node):
             self.get_logger().error("Ill-formed /scan message!")
             return
             
-        # Start TF2 Listener to find map2lidar
-        self.tfBuffer_lidar = tf2_ros.Buffer()
-        tflisten      = tf2_ros.TransformListener(
-            self.tfBuffer_lidar, self, spin_thread=True)
         # Try to find transform
-        try:
-            tfmsg = self.tfBuffer_lidar.lookup_transform(
-            'odom', 'lidar', Time(), timeout = Duration(seconds=5.0))
-        except tf2_ros.TransformException as ex:
-            self.get_logger().error("Unable to get TF 'map' to 'base'")
-            raise ex
+        #try:
+        #    tfmsg = self.tfBuffer_lidar.lookup_transform(
+        #    'odom', 'lidar', Time(), timeout = Duration(seconds=5.0))
+        #except tf2_ros.TransformException as ex:
+        #    self.get_logger().error("Unable to get TF 'odom' to 'lidar'")
+        #    raise ex
         
         # Create a map to lidar transform   
-        odom2lidar = PlanarTransform.fromTransform(tfmsg.transform)  
-        map2lidar = self.map2odom * odom2lidar
+       # odom2lidar = PlanarTransform.fromTransform(tfmsg.transform)  
+       # map2lidar = self.map2odom * odom2lidar
           
         # Create the transform and broadcast (reuse the time stamp).
         trans = TransformStamped()
@@ -174,7 +165,7 @@ class Localize(Node):
         trans.header.frame_id         = 'map'
         trans.child_frame_id          = 'lidar'
         # simply broadcast the map to odom frame to TF
-        trans.transform = map2lidar.toTransform()
+        trans.transform = self.map2odom.toTransform()
         self.tfbroadcaster_lidar.sendTransform(trans)   
 
     
@@ -188,30 +179,26 @@ class Localize(Node):
         except:
             self.get_logger().error("Ill-formed /initialpose message!")
             return
-            
-        # Start TF2 Listener to find odom2base
-        self.tfBuffer = tf2_ros.Buffer()
-        tflisten      = tf2_ros.TransformListener(
-            self.tfBuffer, self, spin_thread=True)
+        
           
-        try:
-            tfmsg = self.tfBuffer.lookup_transform(
-            'odom', 'base', Time(), timeout = Duration(seconds=5.0))
-        except tf2_ros.TransformException as ex:
-            self.get_logger().error("Unable to get TF 'map' to 'base'")
-            raise ex
+        #try:
+        #    tfmsg = self.tfBuffer.lookup_transform(
+        #    'odom', 'base', Time(), timeout = Duration(seconds=5.0))
+        #except tf2_ros.TransformException as ex:
+        #    self.get_logger().error("Unable to get TF 'odom' to 'base'")
+        #    raise ex
         
         # For ease of processing, convert into a planar transform
-        odom2base = PlanarTransform.fromTransform(tfmsg.transform)
-        map2base_pose.pose = msg.pose.pose
-        map2base = PlanarTransform.fromPose(map2base_pose.pose)
+        #odom2base = PlanarTransform.fromTransform(tfmsg.transform)
+        #map2base_pose.pose = msg.pose.pose
+       # map2base = PlanarTransform.fromPose(map2base_pose.pose)
 
         # map2base = map2odom * odom2base
-        base2odom = odom2base.inv()
-        map2odom = map2base * base2odom
+        #base2odom = odom2base.inv()
+        #map2odom = map2base * base2odom
         
         # Update our new framing
-        self.map2odom = map2odom
+       # self.map2odom = map2odom
           
         # Create the transform and broadcast (reuse the time stamp).
         trans = TransformStamped()
@@ -220,7 +207,7 @@ class Localize(Node):
         trans.child_frame_id          = 'odom'
         
         # publish map2odom
-        trans.transform = map2odom.toTransform()
+        trans.transform = self.map2odom.toTransform()
         self.tfbroadcaster.sendTransform(trans)
      
     # Map Message Callback    

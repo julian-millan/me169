@@ -154,7 +154,7 @@ def generate_launch_description():
     return LaunchDescription([
         # Start the robot_state_publisher and RVIZ.
         node_robot_state_publisher,
-        node_rviz,
+        # node_rviz,
         node_odom,
         node_wheelcommandplus,
         node_gyro,

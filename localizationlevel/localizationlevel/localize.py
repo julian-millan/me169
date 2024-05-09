@@ -148,22 +148,35 @@ class Localize(Node):
             return
             
         # Try to find transform
-        #try:
-        #    tfmsg = self.tfBuffer_lidar.lookup_transform(
-        #    'odom', 'lidar', Time(), timeout = Duration(seconds=5.0))
-        #except tf2_ros.TransformException as ex:
-        #    self.get_logger().error("Unable to get TF 'odom' to 'lidar'")
-        #    raise ex
+        try:
+            tfmsg = self.tfBuffer.lookup_transform(
+            'odom', 'lidar', Time(), timeout = Duration(seconds=5.0))
+        except:
+            self.get_logger().error("Unable to get TF 'odom' to 'lidar'")
+            return
         
         # Create a map to lidar transform   
-       # odom2lidar = PlanarTransform.fromTransform(tfmsg.transform)  
-       # map2lidar = self.map2odom * odom2lidar
+        odom2lidar = PlanarTransform.fromTransform(tfmsg.transform)  
+        map2lidar = self.map2odom * odom2lidar
+        
+        # use msg.ranges to access points. each indices correspond to angle, each value at each point is a distance
+        # convert grid space in x y
+        # convert to u,v
+        # filter out by position
+        # get nearest wall point
+        # put delta x and delta y and delta theta in a transform object, this is our "deltla" from the handout
+        # from the handout, r is our scan points, p are the wall points (see map callback)
+        # N is the total number of scan points
+        # final goal is to update map2odom to a new transform, based upon the equations in the localize handout
+        # We want to use R, P, RP, etc (the summations) from the least based squares method to get delta
+             msg.ranges
           
+        map2odom_new = ??
         # Create the transform and broadcast (reuse the time stamp).
         trans = TransformStamped()
         trans.header.stamp            = timestamp
         trans.header.frame_id         = 'map'
-        trans.child_frame_id          = 'lidar'
+        trans.child_frame_id          = 'odom'
         # simply broadcast the map to odom frame to TF
         trans.transform = self.map2odom.toTransform()
         self.tfbroadcaster_lidar.sendTransform(trans)   
@@ -181,24 +194,23 @@ class Localize(Node):
             return
         
           
-        #try:
-        #    tfmsg = self.tfBuffer.lookup_transform(
-        #    'odom', 'base', Time(), timeout = Duration(seconds=5.0))
-        #except tf2_ros.TransformException as ex:
-        #    self.get_logger().error("Unable to get TF 'odom' to 'base'")
-        #    raise ex
+        try:
+             tfmsg = self.tfBuffer.lookup_transform(
+             'odom', 'base', Time(), timeout = Duration(seconds=5.0))
+        except tf2_ros.TransformException as ex:
+            self.get_logger().error("Unable to get TF 'odom' to 'base'")
+            raise ex
         
         # For ease of processing, convert into a planar transform
-        #odom2base = PlanarTransform.fromTransform(tfmsg.transform)
-        #map2base_pose.pose = msg.pose.pose
-       # map2base = PlanarTransform.fromPose(map2base_pose.pose)
+        odom2base = PlanarTransform.fromTransform(tfmsg.transform)
+        map2base_pose.pose = msg.pose.pose
+        map2base = PlanarTransform.fromPose(map2base_pose.pose)
 
-        # map2base = map2odom * odom2base
-        #base2odom = odom2base.inv()
-        #map2odom = map2base * base2odom
+        base2odom = odom2base.inv()
+        map2odom = map2base * base2odom
         
         # Update our new framing
-       # self.map2odom = map2odom
+        self.map2odom = map2odom
           
         # Create the transform and broadcast (reuse the time stamp).
         trans = TransformStamped()
@@ -227,6 +239,12 @@ class Localize(Node):
         
         # Store the map data for now
         self.map_data = mapmsg.data
+        
+        # The point of this callback is to store map2grid transfrom and nearest wall points
+        
+        # map data needs to be converted to a 2D array
+        # WALLTHRESHOLD IS A COLOR VALUE, i think its how dark a wall space or something NOT a wall space must be
+        # see wallpts section of the handout
           
         
  

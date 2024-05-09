@@ -2,6 +2,7 @@
 #
 #   localize.py
 #
+import random
 import rclpy
 import traceback
 import math
@@ -64,7 +65,6 @@ class Localize(Node):
         # Initialize the transform broadcasters
         self.tfbroadcaster = TransformBroadcaster(self) 
         self.tfbroadcaster_lidar = TransformBroadcaster(self) 
-        
         
         # Initialize map2odom as an identity transform
         self.map2odom = PlanarTransform.unity()
@@ -169,9 +169,21 @@ class Localize(Node):
         # N is the total number of scan points
         # final goal is to update map2odom to a new transform, based upon the equations in the localize handout
         # We want to use R, P, RP, etc (the summations) from the least based squares method to get delta
-             msg.ranges
+        
+        for idx, dist in enumerate(msg.ranges)[:, 15, 1]:
+            if dist > msg.range_max or dist < msg.range_min:
+                continue
+            angle = self.angle_start + self.angle_incr * idx
+            if angle > 0:
+                angle -=  (np.pi / 2)
+            else:
+                angle += 3 * (np.pi / 2)
+            point_x = dist * np.cos(angle)
+            point_y = dist * np.sin(angle)
+            lidar2grid = map2lidar.inv() * self.map2grid.inv()
+            point_u, point_v = lidar2grid.inParent(point_x, point_y)
           
-        map2odom_new = ??
+        # map2odom_new = ??
         # Create the transform and broadcast (reuse the time stamp).
         trans = TransformStamped()
         trans.header.stamp            = timestamp
@@ -230,6 +242,7 @@ class Localize(Node):
         height   = mapmsg.info.height
         res      = mapmsg.info.resolution
         map2grid = PlanarTransform.fromPose(mapmsg.info.origin)
+        self.map2grid = map2grid
 
         # Report.
         self.get_logger().info("Received the map: %dx%d" % (width, height))

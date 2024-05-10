@@ -28,7 +28,7 @@ from geometry_msgs.msg  import TransformStamped, Vector3
 
 
 # No idea if any of these numbers are right yet
-DT = 0
+DT = 0.6
 T_LOCALIZE = 1.0
 UPDATE_FRACTION = DT / T_LOCALIZE
 WALLTHRESHOLD = .65
@@ -144,12 +144,13 @@ class Localize(Node):
     
     def basicLeastSquares(self, r, p):
         N = len(r)
-        Rx = np.sum([val[0]] for val in r) / N
-        Ry = np.sum([val[1]] for val in r) / N
-        Px = np.sum([val[0]] for val in p) / N
-        Py = np.sum([val[1]] for val in p) / N
-        RR = np.sum([val[0] ** 2 + val[1] ** 2] for val in p) / N
-        RP = np.sum([r[idx, 0] * p[idx, 1] - r[idx, 1] * p[idx, 0]] for idx in range(N)) / N
+
+        Rx = np.sum(val for val, _ in r) / N
+        Ry = np.sum(val for _, val in r) / N
+        Px = np.sum(val for val, _ in p) / N
+        Py = np.sum(val for _, val in p) / N
+        RR = np.sum(val_x ** 2 + val_y ** 2 for val_x, val_y in p) / N
+        RP = np.sum(r[idx][0] * p[idx][1] - r[idx][1] * p[idx][0] for idx in range(N)) / N
 
         delta_theta = ((RP - (Rx * Py - Ry * Px)) / (RR - (Rx ** 2 + Ry ** 2))) * UPDATE_FRACTION
         delta_x = (Px - Rx + Ry * delta_theta) * UPDATE_FRACTION
@@ -215,16 +216,19 @@ class Localize(Node):
                 point_y = dist * np.sin(angle)
                 lidar2grid = map2lidar.inv() * self.map2grid
                 point_x, point_y = lidar2grid.inParent(point_x, point_y)
+                #self.get_logger().info("points: %dx%d" % (point_x, point_y))
                 point_u = round(point_x / self.res)
                 point_v = round(point_y / self.res)
+                if (0 > point_u or point_u > 299 or 0 > point_v or point_v > 299):
+                    continue
                 uw, vw = self.wallptmap[point_v, point_u]
                 dist = np.sqrt((point_x - (uw * self.res)) ** 2 + (point_y - (vw * self.res)) ** 2)
                 if dist > MAXDIST:
                     continue
                 r.append((point_x, point_y))
                 p.append((uw * self.res, vw * self.res))
-            if len(p) > 10:
-                pt = PlanarTransform.basic(self.basicLeastSquares(r, p))
+                delta_x, delta_y, delta_theta = self.basicLeastSquares(r, p)
+                pt = PlanarTransform.basic(delta_x, delta_y, delta_theta)
                 self.map2odom = self.map2grid * pt * self.map2grid.inv() * self.map2odom
 
         # Create the transform and broadcast (reuse the time stamp).
@@ -288,6 +292,7 @@ class Localize(Node):
         map2grid = PlanarTransform.fromPose(mapmsg.info.origin)
         self.map2grid = map2grid
         self.res = res
+
 
         # Report.
         self.get_logger().info("Received the map: %dx%d" % (width, height))

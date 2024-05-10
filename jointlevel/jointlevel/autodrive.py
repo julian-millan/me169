@@ -88,7 +88,7 @@ class Autodrive(Node):
         self.create_subscription(
             PoseStamped,  'goal_pose', self.cb_gpmsg, 1, callback_group=slowgroup)
         self.create_subscription(
-            LaserScan, 'scan', self.cb_scanmsg,  1, callback_group=slowgroup)
+            LaserScan, 'scan', self.cb_scanmsg,  10, callback_group=slowgroup)
         
 
         # Report and return.

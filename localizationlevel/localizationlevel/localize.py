@@ -85,11 +85,11 @@ class Localize(Node):
             Odometry,  'odom', self.cb_odommsg, 10, callback_group=fastgroup)
         
         # Start pose publisher
-        self.pubpose = self.create_publisher(PoseStamped, 'pose', 1)
+        self.pubpose = self.create_publisher(PoseStamped, 'pose', 10)
         
         # Subscribe to scan
         self.create_subscription(
-            LaserScan, 'scan', self.cb_scanmsg,  1, callback_group=slowgroup)
+            LaserScan, 'scan', self.cb_scanmsg,  10, callback_group=slowgroup)
         
         # Subscrbe to 2D Post Estimate    
         self.create_subscription(
@@ -213,17 +213,19 @@ class Localize(Node):
                     angle += 3 * (np.pi / 2)
                 point_x = dist * np.cos(angle)
                 point_y = dist * np.sin(angle)
-                lidar2grid = map2lidar.inv() * self.map2grid.inv()
+                lidar2grid = map2lidar.inv() * self.map2grid
                 point_x, point_y = lidar2grid.inParent(point_x, point_y)
                 point_u = round(point_x / self.res)
                 point_v = round(point_y / self.res)
                 uw, vw = self.wallptmap[point_v, point_u]
-                if np.sqrt((point_x - uw * self.res) ** 2 + (point_y - vw * self.res) ** 2) > MAXDIST:
+                dist = np.sqrt((point_x - (uw * self.res)) ** 2 + (point_y - (vw * self.res)) ** 2)
+                if dist > MAXDIST:
                     continue
                 r.append((point_x, point_y))
                 p.append((uw * self.res, vw * self.res))
-            pt = PlanarTransform.basic(self.basicLeastSquares(r, p))
-            self.map2odom = self.map2grid * pt * self.map2grid.inv() * self.map2odom
+            if len(p) > 10:
+                pt = PlanarTransform.basic(self.basicLeastSquares(r, p))
+                self.map2odom = self.map2grid * pt * self.map2grid.inv() * self.map2odom
 
         # Create the transform and broadcast (reuse the time stamp).
         trans = TransformStamped()
@@ -232,7 +234,7 @@ class Localize(Node):
         trans.child_frame_id          = 'odom'
         # simply broadcast the map to odom frame to TF
         trans.transform = self.map2odom.toTransform()
-        self.tfbroadcaster_lidar.sendTransform(trans)   
+        self.tfbroadcaster.sendTransform(trans)
 
     
     # Estimated Pose Message Callback

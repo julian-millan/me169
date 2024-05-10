@@ -86,14 +86,14 @@ class Localize(Node):
         
         # Start pose publisher
         self.pubpose = self.create_publisher(PoseStamped, 'pose', 10)
-        
-        # Subscribe to scan
-        self.create_subscription(
-            LaserScan, 'scan', self.cb_scanmsg,  10, callback_group=slowgroup)
-        
+           
         # Subscrbe to 2D Post Estimate    
         self.create_subscription(
-            PoseWithCovarianceStamped, 'initialpose', self.cb_estmsg, 1, callback_group=slowgroup) # Right now we are guessing the name of this
+            PoseWithCovarianceStamped, 'initialpose', self.cb_estmsg, 10, callback_group=slowgroup)
+
+        # Subscribe to scan
+        self.create_subscription(
+            LaserScan, 'scan', self.cb_scanmsg,  1, callback_group=slowgroup)
             
         # Create a subscriber for the map data.  Note this topic uses
         # a quality of service with durability TRANSIENT_LOCAL
@@ -161,6 +161,7 @@ class Localize(Node):
 
     # Lidar Scan Message Callback
     def cb_scanmsg(self, msg):
+        self.get_logger().info('scan callback')
         # This will run in the slowgroup thread.
         # Grab the timestamp, wheel and gyro position/velocities.
         # DO NOT PROCESS SCAN DATA FOR NOW
@@ -174,6 +175,7 @@ class Localize(Node):
              self.angle_incr = msg.angle_increment            
         except:
             self.get_logger().error("Ill-formed /scan message!")
+            self.broadcast(timestamp)
             return
             
         # Try to find transform
@@ -182,6 +184,7 @@ class Localize(Node):
             'odom', 'lidar', Time(), timeout = Duration(seconds=5.0))
         except:
             self.get_logger().error("Unable to get TF 'odom' to 'lidar'")
+            self.broadcast(timestamp)
             return
         
         # Create a map to lidar transform   
@@ -201,13 +204,16 @@ class Localize(Node):
         
         r = []
         p = []
+        idx = 0 # start loop
+        increment = 10 # how often are we taking points?
         if self.wallptmap is not None:
-            for idx, dist in enumerate(msg.ranges):
-                if not idx % 4:
-                    continue
+            while idx < self.num_points:
+                dist = msg.ranges[idx]
                 if dist > msg.range_max or dist < msg.range_min:
+                    idx += increment # move forward
                     continue
                 angle = self.angle_start + self.angle_incr * idx
+                idx += increment # move forward
                 if angle > 0:
                     angle -=  (np.pi / 2)
                 else:
@@ -227,22 +233,28 @@ class Localize(Node):
                     continue
                 r.append((point_x, point_y))
                 p.append((uw * self.res, vw * self.res))
+            if len(r) > 1:
                 delta_x, delta_y, delta_theta = self.basicLeastSquares(r, p)
                 pt = PlanarTransform.basic(delta_x, delta_y, delta_theta)
                 self.map2odom = self.map2grid * pt * self.map2grid.inv() * self.map2odom
 
+        self.broadcast(timestamp)
+
+    def broadcast(self, timestamp):
+        self.get_logger().info('broadcast')
         # Create the transform and broadcast (reuse the time stamp).
         trans = TransformStamped()
         trans.header.stamp            = timestamp
         trans.header.frame_id         = 'map'
         trans.child_frame_id          = 'odom'
-        # simply broadcast the map to odom frame to TF
+        
+        # publish map2odom
         trans.transform = self.map2odom.toTransform()
         self.tfbroadcaster.sendTransform(trans)
 
-    
     # Estimated Pose Message Callback
     def cb_estmsg(self, msg):
+        self.get_logger().info('est pose')
         # This will run in the slowgroup thread.
         map2base_pose = PoseStamped()
         try:
@@ -270,16 +282,7 @@ class Localize(Node):
         
         # Update our new framing
         self.map2odom = map2odom
-          
-        # Create the transform and broadcast (reuse the time stamp).
-        trans = TransformStamped()
-        trans.header.stamp            = timestamp
-        trans.header.frame_id         = 'map'
-        trans.child_frame_id          = 'odom'
-        
-        # publish map2odom
-        trans.transform = self.map2odom.toTransform()
-        self.tfbroadcaster.sendTransform(trans)
+        self.broadcast(timestamp)
      
     # Map Message Callback    
     def cb_mapmsg(self, mapmsg):

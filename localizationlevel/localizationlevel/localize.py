@@ -31,6 +31,8 @@ from geometry_msgs.msg  import TransformStamped, Vector3
 DT = 0
 T_LOCALIZE = 1.0
 UPDATE_FRACTION = DT / T_LOCALIZE
+WALLTHRESHOLD = .65
+MAXDIST = .5
 
 #
 #   Custom Node Class
@@ -68,6 +70,15 @@ class Localize(Node):
         
         # Initialize map2odom as an identity transform
         self.map2odom = PlanarTransform.unity()
+
+        # Initialize map2grid as an identity transform
+        self.map2grid = PlanarTransform.unity()
+
+        # Initialize our wall point storage, each row is like an x,y mapping to a point on the map
+        self.wallpts = self.wallpts = np.zeros((0,2), dtype=np.int)
+
+        # Intialize storing our wall points in a map as well
+        self.wallptmap = None 
         
         # Start subscriber to odom
         self.create_subscription(
@@ -127,9 +138,26 @@ class Localize(Node):
         pose_msg.pose = map2base.toPose()
         # Publish pose message
         self.pubpose.publish(pose_msg)
+
+    def nearestwallpt(self, u, v):
+        return self.wallpts[np.argmin(np.sum((np.array([u,v]) - self.wallpts)**2, axis=1))]
     
-    
-    
+    def basicLeastSquares(self, r, p):
+        N = len(r)
+        Rx = np.sum([val[0]] for val in r) / N
+        Ry = np.sum([val[1]] for val in r) / N
+        Px = np.sum([val[0]] for val in p) / N
+        Py = np.sum([val[1]] for val in p) / N
+        RR = np.sum([val[0] ** 2 + val[1] ** 2] for val in p) / N
+        RP = np.sum([r[idx, 0] * p[idx, 1] - r[idx, 1] * p[idx, 0]] for idx in range(N)) / N
+
+        delta_theta = ((RP - (Rx * Py - Ry * Px)) / (RR - (Rx ** 2 + Ry ** 2))) * UPDATE_FRACTION
+        delta_x = (Px - Rx + Ry * delta_theta) * UPDATE_FRACTION
+        delta_y = (Py - Ry - Rx * delta_theta) * UPDATE_FRACTION
+
+        return delta_x, delta_y, delta_theta
+
+
     # Lidar Scan Message Callback
     def cb_scanmsg(self, msg):
         # This will run in the slowgroup thread.
@@ -164,26 +192,39 @@ class Localize(Node):
         # convert to u,v
         # filter out by position
         # get nearest wall point
-        # put delta x and delta y and delta theta in a transform object, this is our "deltla" from the handout
+        # put delta x and delta y and delta theta in a transform object, this is our "delta" from the handout
         # from the handout, r is our scan points, p are the wall points (see map callback)
         # N is the total number of scan points
         # final goal is to update map2odom to a new transform, based upon the equations in the localize handout
         # We want to use R, P, RP, etc (the summations) from the least based squares method to get delta
         
-        for idx, dist in enumerate(msg.ranges)[:, 15, 1]:
-            if dist > msg.range_max or dist < msg.range_min:
-                continue
-            angle = self.angle_start + self.angle_incr * idx
-            if angle > 0:
-                angle -=  (np.pi / 2)
-            else:
-                angle += 3 * (np.pi / 2)
-            point_x = dist * np.cos(angle)
-            point_y = dist * np.sin(angle)
-            lidar2grid = map2lidar.inv() * self.map2grid.inv()
-            point_u, point_v = lidar2grid.inParent(point_x, point_y)
-          
-        # map2odom_new = ??
+        r = []
+        p = []
+        if self.wallptmap is not None:
+            for idx, dist in enumerate(msg.ranges):
+                if not idx % 4:
+                    continue
+                if dist > msg.range_max or dist < msg.range_min:
+                    continue
+                angle = self.angle_start + self.angle_incr * idx
+                if angle > 0:
+                    angle -=  (np.pi / 2)
+                else:
+                    angle += 3 * (np.pi / 2)
+                point_x = dist * np.cos(angle)
+                point_y = dist * np.sin(angle)
+                lidar2grid = map2lidar.inv() * self.map2grid.inv()
+                point_x, point_y = lidar2grid.inParent(point_x, point_y)
+                point_u = round(point_x / self.res)
+                point_v = round(point_y / self.res)
+                uw, vw = self.wallptmap[point_v, point_u]
+                if np.sqrt((point_x - uw * self.res) ** 2 + (point_y - vw * self.res) ** 2) > MAXDIST:
+                    continue
+                r.append((point_x, point_y))
+                p.append((uw * self.res, vw * self.res))
+            pt = PlanarTransform.basic(self.basicLeastSquares(r, p))
+            self.map2odom = self.map2grid * pt * self.map2grid.inv() * self.map2odom
+
         # Create the transform and broadcast (reuse the time stamp).
         trans = TransformStamped()
         trans.header.stamp            = timestamp
@@ -236,6 +277,7 @@ class Localize(Node):
      
     # Map Message Callback    
     def cb_mapmsg(self, mapmsg):
+        # The point of this callback is to store map2grid transfrom and nearest wall points
 
         # Grab the map info.
         width    = mapmsg.info.width
@@ -243,6 +285,7 @@ class Localize(Node):
         res      = mapmsg.info.resolution
         map2grid = PlanarTransform.fromPose(mapmsg.info.origin)
         self.map2grid = map2grid
+        self.res = res
 
         # Report.
         self.get_logger().info("Received the map: %dx%d" % (width, height))
@@ -252,9 +295,25 @@ class Localize(Node):
         
         # Store the map data for now
         self.map_data = mapmsg.data
+
+        self.map_data = np.array(self.map_data).reshape(height, width)
         
-        # The point of this callback is to store map2grid transfrom and nearest wall points
+        # Begin collecting wall points
+        for v in range(height):
+            for u in range(width):
+                if self.map_data[v, u] > WALLTHRESHOLD:
+                # Also check the adjacent pixels in a 3x3 grid.
+                    adjacent = self.map_data[max(0, v - 1):min(height, v + 2), max(0, u - 1):min(width, u + 2)]
+                    if not np.all(adjacent > WALLTHRESHOLD):
+                        self.wallpts = np.vstack([self.wallpts, np.array([u,v])])
         
+        # We want to precompute a map of wall points as well
+        self.wallptmap = np.zeros((height, width, 2)) # set to proper size based upon the map
+        for v in range(height):
+            for u in range(width):
+                self.wallptmap[v,u] = self.nearestwallpt(u,v)
+
+
         # map data needs to be converted to a 2D array
         # WALLTHRESHOLD IS A COLOR VALUE, i think its how dark a wall space or something NOT a wall space must be
         # see wallpts section of the handout

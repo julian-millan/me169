@@ -120,7 +120,7 @@ def generate_launch_description():
                       
                       
     # Locate the map.
-    mapfile = os.path.join(pkgdir('shared169'), 'maps/keck308corner.yaml')
+    mapfile = os.path.join(pkgdir('shared169'), 'maps/keck308obstacles.yaml')
     
     # Prepare Map launch elements
 

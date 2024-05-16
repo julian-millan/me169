@@ -41,7 +41,7 @@ BIG_FRAC = (DT * 2) / T_LOCALIZE
 SMALL_FRAC = DT / T_LOCALIZE
 VERY_SMALL_FRAC = (DT * 0.5) / T_LOCALIZE
 WALLTHRESHOLD = .65
-MAXDIST = .5
+MAXDIST = 0.25
 
 #
 #   Custom Node Class
@@ -255,7 +255,7 @@ class Localize(Node):
                 delta_x, delta_y, delta_theta = self.basicLeastSquares(r, p)
                 pt = PlanarTransform.basic(delta_x, delta_y, delta_theta)
                 self.map2odom = self.map2grid * pt * self.map2grid.inv() * self.map2odom
-                
+
         # Updating this at the end should allow one pass with BIG_FRAC if it gets set to that
         self.update_fraction = SMALL_FRAC # Keep the odometry from drifting, with reasonable lidar data
         self.publines(p, r, timestamp=timestamp)

@@ -26,9 +26,16 @@ from shared169.planartransform import PlanarTransform
 from tf2_ros            import TransformBroadcaster
 from geometry_msgs.msg  import TransformStamped, Vector3
 
+from geometry_msgs.msg          import Point, Vector3, Pose
+from std_msgs.msg               import ColorRGBA
+from visualization_msgs.msg     import Marker, MarkerArray
+
+from tf2_ros.static_transform_broadcaster import StaticTransformBroadcaster
+
+
 
 # No idea if any of these numbers are right yet
-DT = 0.6
+DT = 0.3
 T_LOCALIZE = 1.0
 UPDATE_FRACTION = DT / T_LOCALIZE
 WALLTHRESHOLD = .65
@@ -57,6 +64,7 @@ class Localize(Node):
         # a group, subsequent callbacks are held until prior ones end.
         fastgroup = MutuallyExclusiveCallbackGroup()
         slowgroup = MutuallyExclusiveCallbackGroup()
+        mediumgroup = MutuallyExclusiveCallbackGroup()
         
         # Start TF2 Listener
         self.tfBuffer = tf2_ros.Buffer()
@@ -67,6 +75,10 @@ class Localize(Node):
         # Initialize the transform broadcasters
         self.tfbroadcaster = TransformBroadcaster(self) 
         self.tfbroadcaster_lidar = TransformBroadcaster(self) 
+
+        # Static broadcaster
+        self.statictfbroadcaster = StaticTransformBroadcaster(self)
+
         
         # Initialize map2odom as an identity transform
         self.map2odom = PlanarTransform.unity()
@@ -89,7 +101,7 @@ class Localize(Node):
            
         # Subscrbe to 2D Post Estimate    
         self.create_subscription(
-            PoseWithCovarianceStamped, 'initialpose', self.cb_estmsg, 10, callback_group=slowgroup)
+            PoseWithCovarianceStamped, 'initialpose', self.cb_estmsg, 10, callback_group=mediumgroup)
 
         # Subscribe to scan
         self.create_subscription(
@@ -102,6 +114,9 @@ class Localize(Node):
                              depth=1)
         self.create_subscription(
             OccupancyGrid, '/map', self.cb_mapmsg, quality)
+                # Prepare the publisher (latching for new subscribers).
+        self.pubmarker = self.create_publisher(
+            MarkerArray, '/visualization_marker_array', 1)
      
      
     # Shutdown
@@ -161,7 +176,6 @@ class Localize(Node):
 
     # Lidar Scan Message Callback
     def cb_scanmsg(self, msg):
-        self.get_logger().info('scan callback')
         # This will run in the slowgroup thread.
         # Grab the timestamp, wheel and gyro position/velocities.
         # DO NOT PROCESS SCAN DATA FOR NOW
@@ -205,7 +219,7 @@ class Localize(Node):
         r = []
         p = []
         idx = 0 # start loop
-        increment = 10 # how often are we taking points?
+        increment = 4 # how often are we taking points?
         if self.wallptmap is not None:
             while idx < self.num_points:
                 dist = msg.ranges[idx]
@@ -214,14 +228,14 @@ class Localize(Node):
                     continue
                 angle = self.angle_start + self.angle_incr * idx
                 idx += increment # move forward
-                if angle > 0:
-                    angle -=  (np.pi / 2)
-                else:
-                    angle += 3 * (np.pi / 2)
+                #if angle > 0:
+                #    angle -=  (np.pi / 2)
+                #else:
+                #    angle += 3 * (np.pi / 2)
                 point_x = dist * np.cos(angle)
                 point_y = dist * np.sin(angle)
                 lidar2grid = map2lidar.inv() * self.map2grid
-                point_x, point_y = lidar2grid.inParent(point_x, point_y)
+                point_x, point_y = lidar2grid.inv().inParent(point_x, point_y)
                 #self.get_logger().info("points: %dx%d" % (point_x, point_y))
                 point_u = round(point_x / self.res)
                 point_v = round(point_y / self.res)
@@ -237,11 +251,10 @@ class Localize(Node):
                 delta_x, delta_y, delta_theta = self.basicLeastSquares(r, p)
                 pt = PlanarTransform.basic(delta_x, delta_y, delta_theta)
                 self.map2odom = self.map2grid * pt * self.map2grid.inv() * self.map2odom
-
+        self.publines(p, r, timestamp=timestamp)
         self.broadcast(timestamp)
 
     def broadcast(self, timestamp):
-        self.get_logger().info('broadcast')
         # Create the transform and broadcast (reuse the time stamp).
         trans = TransformStamped()
         trans.header.stamp            = timestamp
@@ -296,6 +309,14 @@ class Localize(Node):
         self.map2grid = map2grid
         self.res = res
 
+        # Broadcast the static map2grid transform.
+        tfmsg = TransformStamped()
+        tfmsg.header.stamp    = mapmsg.header.stamp
+        tfmsg.header.frame_id = 'map'
+        tfmsg.child_frame_id  = 'grid'
+        tfmsg.transform       = map2grid.toTransform()
+        self.statictfbroadcaster.sendTransform(tfmsg)
+
 
         # Report.
         self.get_logger().info("Received the map: %dx%d" % (width, height))
@@ -307,6 +328,7 @@ class Localize(Node):
         self.map_data = mapmsg.data
 
         self.map_data = np.array(self.map_data).reshape(height, width)
+        #self.map_data = np.flip(self.map_data, axis=0)
         
         # Begin collecting wall points
         for v in range(height):
@@ -327,6 +349,44 @@ class Localize(Node):
         # map data needs to be converted to a 2D array
         # WALLTHRESHOLD IS A COLOR VALUE, i think its how dark a wall space or something NOT a wall space must be
         # see wallpts section of the handout
+        # Utility to publish a list of (x1,y1) to (x2,y2) lines
+
+    def publines(self, points1, points2, timestamp = None):
+        # Grab a timestamp, if none was passed.
+        if timestamp is None:
+            timestamp = self.get_clock().now().to_msg()
+
+        # Create the marker message.
+        markermsg = Marker()
+        markermsg.header.stamp    = timestamp
+        #markermsg.header.frame_id = 'map'
+        markermsg.header.frame_id = 'grid'
+        # ALTERNATIVELY, you can use any frame as reference!  If your
+        # computation is in 'grid' frame, select that!  AND make sure
+        # you have previously broadcast the static TF (see the
+        # mapsubscriber_sample.py code).
+
+        markermsg.ns     = 'lines'          # Choose an appropriate namespace
+        markermsg.id     = 0                # Overwrite data with the same ID
+
+        markermsg.action = Marker.ADD
+        markermsg.type   = Marker.LINE_LIST
+        markermsg.pose   = Pose()
+        markermsg.scale  = Vector3(x=0.03, y=0.03, z=0.03)
+        markermsg.color  = ColorRGBA(r=0.0, g=1.0, b=0.0, a=1.0)
+
+        markermsg.points = []   # For LINE_LIST, connect p0-p1, p2-p3, etc.
+
+        for (pt1,pt2) in zip(points1, points2, strict=True):
+            markermsg.points.append(Point(x=pt1[0], y=pt1[1], z=0.0))
+            markermsg.points.append(Point(x=pt2[0], y=pt2[1], z=0.0))
+
+        # Add the marker message to a marker array (could add more).
+        markerarraymsg = MarkerArray()
+        markerarraymsg.markers.append(markermsg)
+
+        # Send the marker array.
+        self.pubmarker.publish(markerarraymsg)
           
         
  

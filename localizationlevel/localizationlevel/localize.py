@@ -37,7 +37,9 @@ from tf2_ros.static_transform_broadcaster import StaticTransformBroadcaster
 # No idea if any of these numbers are right yet
 DT = 0.3
 T_LOCALIZE = 1.0
-UPDATE_FRACTION = DT / T_LOCALIZE
+BIG_FRAC = (DT * 2) / T_LOCALIZE
+SMALL_FRAC = DT / T_LOCALIZE
+VERY_SMALL_FRAC = (DT * 0.5) / T_LOCALIZE
 WALLTHRESHOLD = .65
 MAXDIST = .5
 
@@ -56,7 +58,9 @@ class Localize(Node):
         self.theta = 0.0
         
         # Initialize map message data
-        self.map_data = None
+        self.map_data = None 
+
+        self.update_fraction = SMALL_FRAC
         
         # Create different callback groups, each for a different thread.
         # For example, one for "fast" another for "slow" callbacks.  As
@@ -167,9 +171,9 @@ class Localize(Node):
         RR = np.sum(val_x ** 2 + val_y ** 2 for val_x, val_y in p) / N
         RP = np.sum(r[idx][0] * p[idx][1] - r[idx][1] * p[idx][0] for idx in range(N)) / N
 
-        delta_theta = ((RP - (Rx * Py - Ry * Px)) / (RR - (Rx ** 2 + Ry ** 2))) * UPDATE_FRACTION
-        delta_x = (Px - Rx + Ry * delta_theta) * UPDATE_FRACTION
-        delta_y = (Py - Ry - Rx * delta_theta) * UPDATE_FRACTION
+        delta_theta = ((RP - (Rx * Py - Ry * Px)) / (RR - (Rx ** 2 + Ry ** 2))) * self.update_fraction
+        delta_x = (Px - Rx + Ry * delta_theta) * self.update_fraction
+        delta_y = (Py - Ry - Rx * delta_theta) * self.update_fraction
 
         return delta_x, delta_y, delta_theta
 
@@ -219,7 +223,7 @@ class Localize(Node):
         r = []
         p = []
         idx = 0 # start loop
-        increment = 4 # how often are we taking points?
+        increment = 5 # how often are we taking points?
         if self.wallptmap is not None:
             while idx < self.num_points:
                 dist = msg.ranges[idx]
@@ -251,6 +255,9 @@ class Localize(Node):
                 delta_x, delta_y, delta_theta = self.basicLeastSquares(r, p)
                 pt = PlanarTransform.basic(delta_x, delta_y, delta_theta)
                 self.map2odom = self.map2grid * pt * self.map2grid.inv() * self.map2odom
+                
+        # Updating this at the end should allow one pass with BIG_FRAC if it gets set to that
+        self.update_fraction = SMALL_FRAC # Keep the odometry from drifting, with reasonable lidar data
         self.publines(p, r, timestamp=timestamp)
         self.broadcast(timestamp)
 
@@ -277,7 +284,7 @@ class Localize(Node):
             self.get_logger().error("Ill-formed /initialpose message!")
             return
         
-          
+        self.update_fraction = BIG_FRAC # After a pose reset , when the human input has added uncertainty
         try:
              tfmsg = self.tfBuffer.lookup_transform(
              'odom', 'base', Time(), timeout = Duration(seconds=5.0))

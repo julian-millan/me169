@@ -184,8 +184,8 @@ class WheelControlNode(Node):
         currtime = self.get_clock().now().nanoseconds / (10**9)
         comtime = self.cmdtime[0].nanoseconds / (10**9)
         if currtime - comtime > MAX_TIME_DIFF:
-        	self.cmdvel = [0.0, 0.0]
-        	print("Command delay")
+            self.cmdvel = [0.0, 0.0]
+            print("Command delay")
         
         old_pos = self.pos.copy()
         self.pos[LEFT] = (2 * np.pi / ENCODER_CNT_PER_REV) * left_encoder_value
@@ -218,23 +218,23 @@ class WheelControlNode(Node):
         
         # Make sure we haven't saturated acceleration
         if np.abs(self.acc_des[LEFT]) > MAX_ACC:
-        	self.acc_des[LEFT] = MAX_ACC * np.sign(self.acc_des[LEFT]) # just set to max if we saturate, keeping direction
-        	self.vel_des[LEFT] = self.vel_des[LEFT] + self.acc_des[LEFT] * self.dt # numerically integrate
+            self.acc_des[LEFT] = MAX_ACC * np.sign(self.acc_des[LEFT]) # just set to max if we saturate, keeping direction
+            self.vel_des[LEFT] = self.vel_des[LEFT] + self.acc_des[LEFT] * self.dt # numerically integrate
         else:
             self.vel_des[LEFT] = self.cmdvel[0]
         
         if np.abs(self.acc_des[RIGHT]) > MAX_ACC:
-        	self.acc_des[RIGHT] = MAX_ACC * np.sign(self.acc_des[RIGHT]) # just set to max if we saturate, keeping direction
-        	self.vel_des[RIGHT] = self.vel_des[RIGHT] + self.acc_des[RIGHT] * self.dt # numerically integrate
+            self.acc_des[RIGHT] = MAX_ACC * np.sign(self.acc_des[RIGHT]) # just set to max if we saturate, keeping direction
+            self.vel_des[RIGHT] = self.vel_des[RIGHT] + self.acc_des[RIGHT] * self.dt # numerically integrate
         else:
            self.vel_des[RIGHT] = self.cmdvel[1] 
         
         # Check velocity saturation as well
         if np.abs(self.vel_des[LEFT]) > MAX_VEL:
-        	self.vel_des[LEFT] = MAX_VEL * np.sign(self.vel_des[LEFT]) # dont need to update position
-        
+            self.vel_des[LEFT] = MAX_VEL * np.sign(self.vel_des[LEFT]) # dont need to update position
+
         if np.abs(self.vel_des[RIGHT]) > MAX_VEL:
-        	self.vel_des[RIGHT] = MAX_VEL * np.sign(self.vel_des[RIGHT]) # dont need to update position
+            self.vel_des[RIGHT] = MAX_VEL * np.sign(self.vel_des[RIGHT]) # dont need to update position
         
         # Corrective velocity
         self.vel_fbk = [(self.pos_des[LEFT] - self.pos[LEFT]) / FILTER, (self.pos_des[RIGHT] - self.pos[RIGHT]) / FILTER]

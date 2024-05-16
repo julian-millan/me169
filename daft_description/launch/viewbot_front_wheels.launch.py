@@ -145,6 +145,12 @@ def generate_launch_description():
         parameters = [{'autostart':    True},
                       {'node_names':   ['map_server']}])
     
+    # Configure a separate planner node
+    node_planner = Node(
+    name           = 'planner',
+    package        = 'localizationlevel',
+    executable     = 'planner')
+    
     
 
 
@@ -164,4 +170,5 @@ def generate_launch_description():
         node_lidarfix,
         node_map_server,
         node_lifecycle,
+        node_planner,
     ])

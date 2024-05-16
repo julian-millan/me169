@@ -21,6 +21,7 @@ setup(
     entry_points={
         'console_scripts': [
         'localize = localizationlevel.localize:main',
+        'planner = localizationlevel.planner:main',
         ],
     },
 )

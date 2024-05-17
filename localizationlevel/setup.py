@@ -22,6 +22,7 @@ setup(
         'console_scripts': [
         'localize = localizationlevel.localize:main',
         'planner = localizationlevel.planner:main',
+        'astar = localizationlevel.astar:main',
         ],
     },
 )

@@ -17,7 +17,7 @@ from nav_msgs.msg               import Odometry
 from sensor_msgs.msg            import LaserScan
 from geometry_msgs.msg  import Point, Quaternion, Twist
 from geometry_msgs.msg  import PoseStamped
-from visualization_msgs import MarkerArray
+from visualization_msgs.msg import MarkerArray
 from sensor_msgs.msg    import JointState
 from shared169.planartransform import PlanarTransform
 
@@ -209,7 +209,7 @@ class Autodrive(Node):
         
         
             
-    # Goal Pose Message Callback
+    # Goal Pose Path Message Callback
     def cb_gpmsg(self, msg):
         # This will run in the slowgroup thread.
         # Grab the timestamp, wheel and gyro position/velocities.

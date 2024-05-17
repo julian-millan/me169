@@ -18,15 +18,18 @@ from rclpy.callback_groups      import MutuallyExclusiveCallbackGroup
 from geometry_msgs.msg          import Point, Vector3, Pose
 from std_msgs.msg               import ColorRGBA
 from visualization_msgs.msg     import Marker, MarkerArray
+from geometry_msgs.msg  import PoseStamped
 from tf2_ros.static_transform_broadcaster import StaticTransformBroadcaster
 from shared169.planartransform import PlanarTransform
-from nav_msgs.msg               import Odometry, OccupancyGrid, PoseStamped
+from nav_msgs.msg               import Odometry, OccupancyGrid
 from geometry_msgs.msg  import TransformStamped, Vector3
+from nav_msgs.msg import Path
 from scipy.spatial import KDTree
 from shapely.geometry   import Point, LineString, Polygon, MultiPolygon
 from shapely.prepared   import prep
 
-from astar import AStarNode, astar
+from localizationlevel.astar import AStarNode, astar
+from localizationlevel import vandercorput
 
 ######################################################################
 #
@@ -38,23 +41,18 @@ from astar import AStarNode, astar
 MIN_DIST = .3
 NODES = 1000
 K = 4
+WALLTHRESHOLD = .65
 
-# Collect all the triangle and prepare (for faster checking).
-boxes = prep(MultiPolygon([
-    Polygon([[ 2, 6], [ 3, 2], [ 4, 6], [ 2, 6]]),
-    Polygon([[ 6, 5], [ 7, 7], [ 8, 5], [ 6, 5]]),
-    Polygon([[ 6, 9], [ 8, 9], [ 6, 7], [ 6, 9]]),
-    Polygon([[10, 3], [11, 6], [12, 3], [10, 3]])]))
 
-class Node(AStarNode):
-    def __init__(self, x, y, theta=0):
+class A_Node(AStarNode):
+    def __init__(self, x, y):
         # Setup the basic A* node.
         super().__init__()
 
         # Define/remember the state/coordinates (x,y).
         self.x = x
         self.y = y
-        self.theta = theta
+        #self.theta = theta
 
     ############
     # Utilities:
@@ -87,14 +85,24 @@ class Node(AStarNode):
 
     ################
     # PRM functions:
-    # Check whether in free space.
+    # Check whether in free space, we use grid space, just make sure it's within the walls
     def inFreespace(self):
-        return boxes.disjoint(Point(self.coordinates()))
+        if self.x < 0.1 or self.x > self.width * self.res - 0.1:
+            return False
+        if self.y < 0.1 or self.y > self.height * self.res - 0.1:
+            return False
+        return True
 
     # Check the local planner - whether this connects to another node.
-    def connectsTo(self, other):
-        line = LineString([self.coordinates(), other.coordinates()])
-        return boxes.disjoint(line)
+    def connectsTo(self, other): # change this to account for potential 
+        for point in vandercorput.sequence(1 / self.distance(other)):
+            check_node = self.intermediate(other, point)
+            check_x = check_node.x
+            check_y = check_node.y
+            if self.map_data[round(check_y / self.res), round(check_x / self.res)] > WALLTHRESHOLD:
+                return False
+        return True
+
 
 
 ######################################################################
@@ -107,7 +115,7 @@ def createNodes(N, xmax, ymax):
     nodes = []
     count = 0
     while count < N:
-        node = Node((np.random.rand() * xmax), (np.random.rand() * ymax))
+        node = A_Node((np.random.rand() * xmax), (np.random.rand() * ymax))
         if node.inFreespace():
             nodes.append(node)
             count += 1
@@ -160,6 +168,7 @@ class Planner(Node):
         # Initialize map2grid as an identity transform
         self.map2grid = PlanarTransform.unity()
 
+
         quality = QoSProfile(durability=DurabilityPolicy.TRANSIENT_LOCAL,
                         depth=1)
         self.create_subscription(
@@ -171,6 +180,9 @@ class Planner(Node):
         # Prepare the publisher (latching for new subscribers).
         self.pubmarker = self.create_publisher(
             MarkerArray, '/planner_visualization_marker_array', 1)
+        
+        self.pubpath = self.create_publisher(Path, 'path', 10)
+
 
     # Shutdown
     def shutdown(self):
@@ -184,13 +196,13 @@ class Planner(Node):
         # Grab the map info.
         self.width    = mapmsg.info.width
         self.height   = mapmsg.info.height
-        res      = mapmsg.info.resolution
+        self.res      = mapmsg.info.resolution
+        self.map_data = np.array(mapmsg.data).reshape(self.height, self.width)
         map2grid = PlanarTransform.fromPose(mapmsg.info.origin)
+        # Initialize our wall point storage, each row is like an x,y mapping to a point on the map
         self.map2grid = map2grid
-        wallpts = mapmsg.info.points
-        boxes = []
-        while len(wallpts) > 0:
-            boxes.append(prep(MultiPolygon([wallpts.pop(0), wallpts.pop(0), wallpts.pop(0), wallpts.pop(0)])))
+        # Create a big w
+        #self.walls = prep(Polygon([[0, 0], [0, self.height * self.res], [self.width * self.res, self.height * self.res], [self.width * self.res, 0], [0, 0]]))
 
         # Broadcast the static map2grid transform.
         tfmsg = TransformStamped()
@@ -217,7 +229,7 @@ class Planner(Node):
             except:
                 self.get_logger().error("Ill-formed /goal_pose message!")
                 return
-            self.goal_theta = temp_theta
+            #self.goal_theta = temp_theta
             
         else: # need to get a transform into map   
             # For ease of processing, convert into a planar transform
@@ -250,9 +262,9 @@ class Planner(Node):
             except:
                 self.get_logger().error("Ill-formed /goal_pose message!")
                 return
-            self.goal_theta = temp_theta
-        start_node = Node(self.curr_x, self.curr_y, self.theta)
-        goal_node = Node(self.goal_x, self.goal_y, self.goal_theta)
+            #self.goal_theta = temp_theta
+        start_node = A_Node(self.curr_x, self.curr_y)
+        goal_node = A_Node(goal_x, goal_y) # should only need the coordinate points for path planning
         nodes = createNodes(NODES, self.width, self.height)
         nodes.append(start_node)
         nodes.append(goal_node)
@@ -261,11 +273,21 @@ class Planner(Node):
 
         # If unable to connect, show the part explored.
         if not path:
-            print("UNABLE TO FIND A PATH")
+            self.get_logger().error("Unable to find a path!")
 
         # Post Process the path.
         PostProcess(path)
         self.pubwaypoints(path)
+        # Turn our list of nodes into Poses so we can add them to our publish message
+        pose_list = []
+        for node in path:
+            new_pose = PoseStamped()
+            new_pose.header.frame = msg.header.frame_id
+            new_pose.header.stamp = msgtime # keeping time may be useful for avoiding the sentry
+            new_pose.position.x = node.x
+            new_pose.position.y = node.y # carry over our position
+            pose_list.append(new_pose)
+        self.pubpath.publish(pose_list)
 
     # Utility to publish a list of (x,y) waypoints. Purely visual (only on RVIZ)
     def pubwaypoints(self, waypoints, timestamp = None):
@@ -309,7 +331,7 @@ class Planner(Node):
             self.curr_x = msg.pose.position.x
             self.curr_y = msg.pose.position.y
             pose_transform = PlanarTransform.fromPose(msg.pose)
-            self.theta = pose_transform.theta()
+            #self.theta = pose_transform.theta()
         except:
             self.get_logger().error("Ill-formed /scan message!")
 
@@ -321,13 +343,13 @@ def main(args=None):
     rclpy.init(args=args)
 
     # Instantiate the custom node (selecting any name you like).
-    node = Planner('multithreadednode')
+    custom_node = Planner('multithreadednode')
 
     # Spin the node until interrupted.  To support multiple callback
     # groups, use a multithreaded executor.  The callbacks in each
     # group will thus run in their respective thread.
     executor = MultiThreadedExecutor()
-    executor.add_node(node)
+    executor.add_node(custom_node)
     try:
         executor.spin()
     except BaseException as ex:
@@ -335,7 +357,7 @@ def main(args=None):
         traceback.print_exc()
 
     # Shutdown the node and ROS.
-    node.shutdown()
+    custom_node.shutdown()
     rclpy.shutdown()
 
 if __name__ == "__main__":

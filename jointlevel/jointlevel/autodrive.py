@@ -17,6 +17,7 @@ from nav_msgs.msg               import Odometry
 from sensor_msgs.msg            import LaserScan
 from geometry_msgs.msg  import Point, Quaternion, Twist
 from geometry_msgs.msg  import PoseStamped
+from visualization_msgs import MarkerArray
 from sensor_msgs.msg    import JointState
 from shared169.planartransform import PlanarTransform
 
@@ -86,7 +87,7 @@ class Autodrive(Node):
         self.create_subscription(
             PoseStamped,  'pose', self.cb_pmsg, 1, callback_group=fastgroup)
         self.create_subscription(
-            PoseStamped,  'goal_pose', self.cb_gpmsg, 1, callback_group=slowgroup)
+            MarkerArray,  'planner_visualization_marker_array', self.cb_gpmsg, 1, callback_group=slowgroup)
         self.create_subscription(
             LaserScan, 'scan', self.cb_scanmsg,  1, callback_group=slowgroup)
         

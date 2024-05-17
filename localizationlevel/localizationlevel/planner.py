@@ -34,10 +34,10 @@ from astar import AStarNode, astar
 #
 #   List of obstacles/objects as well as the start/goal.
 #
-(xmin, xmax) = (0, 300)
-(ymin, ymax) = (0, 300)
 
 MIN_DIST = .3
+NODES = 1000
+K = 4
 
 # Collect all the triangle and prepare (for faster checking).
 boxes = prep(MultiPolygon([
@@ -47,13 +47,14 @@ boxes = prep(MultiPolygon([
     Polygon([[10, 3], [11, 6], [12, 3], [10, 3]])]))
 
 class Node(AStarNode):
-    def __init__(self, x, y):
+    def __init__(self, x, y, theta=0):
         # Setup the basic A* node.
         super().__init__()
 
         # Define/remember the state/coordinates (x,y).
         self.x = x
         self.y = y
+        self.theta = theta
 
     ############
     # Utilities:
@@ -101,7 +102,7 @@ class Node(AStarNode):
 #   PRM Functions
 #
 # Create the list of nodes.
-def createNodes(N):
+def createNodes(N, xmax, ymax):
     # Add nodes sampled uniformly across the space.
     nodes = []
     count = 0
@@ -164,10 +165,12 @@ class Planner(Node):
         self.create_subscription(
         OccupancyGrid, '/map', self.cb_mapmsg, quality)
         self.create_subscription(
+            PoseStamped,  'pose', self.cb_pmsg, 1, callback_group=fastgroup)
+        self.create_subscription(
             PoseStamped,  'goal_pose', self.cb_gpmsg, 1, callback_group=slowgroup)
         # Prepare the publisher (latching for new subscribers).
         self.pubmarker = self.create_publisher(
-        MarkerArray, '/visualization_marker_array', 1)
+            MarkerArray, '/planner_visualization_marker_array', 1)
 
     # Shutdown
     def shutdown(self):
@@ -179,11 +182,15 @@ class Planner(Node):
         # The point of this callback is to store map2grid transfrom and nearest wall points
 
         # Grab the map info.
-        width    = mapmsg.info.width
-        height   = mapmsg.info.height
+        self.width    = mapmsg.info.width
+        self.height   = mapmsg.info.height
         res      = mapmsg.info.resolution
         map2grid = PlanarTransform.fromPose(mapmsg.info.origin)
         self.map2grid = map2grid
+        wallpts = mapmsg.info.points
+        boxes = []
+        while len(wallpts) > 0:
+            boxes.append(prep(MultiPolygon([wallpts.pop(0), wallpts.pop(0), wallpts.pop(0), wallpts.pop(0)])))
 
         # Broadcast the static map2grid transform.
         tfmsg = TransformStamped()
@@ -193,6 +200,7 @@ class Planner(Node):
         tfmsg.transform       = map2grid.toTransform()
         self.statictfbroadcaster.sendTransform(tfmsg)
 
+    # Goal Pose Message Callback
     def cb_gpmsg(self, msg):
         msgtime  = Time().from_msg(msg.header.stamp)
         msgframe = msg.header.frame_id
@@ -201,8 +209,10 @@ class Planner(Node):
         if msgframe == 'map': # no need to transform
             map2goal = PlanarTransform.fromPose(pose)
             try:
-                self.goal_x = map2goal.x()
-                self.goal_y = map2goal.y()
+                goal_x = map2goal.x()
+                goal_y = map2goal.y()
+                goal_w = np.cos(temp_theta / 2)
+                goal_z = np.sin(temp_theta / 2)
                 temp_theta = map2goal.theta()
             except:
                 self.get_logger().error("Ill-formed /goal_pose message!")
@@ -232,13 +242,30 @@ class Planner(Node):
             # Now redefine our goal values
         
             try:
-                self.goal_x = map2goal.x()
-                self.goal_y = map2goal.y()
+                goal_x = map2goal.x()
+                goal_y = map2goal.y()
+                goal_w = np.cos(temp_theta / 2)
+                goal_z = np.sin(temp_theta / 2)
                 temp_theta = map2goal.theta()
             except:
                 self.get_logger().error("Ill-formed /goal_pose message!")
                 return
             self.goal_theta = temp_theta
+        start_node = Node(self.curr_x, self.curr_y, self.theta)
+        goal_node = Node(self.goal_x, self.goal_y, self.goal_theta)
+        nodes = createNodes(NODES, self.width, self.height)
+        nodes.append(start_node)
+        nodes.append(goal_node)
+        connectNearestNeighbors(nodes, K)
+        path = astar(nodes, start_node, goal_node)
+
+        # If unable to connect, show the part explored.
+        if not path:
+            print("UNABLE TO FIND A PATH")
+
+        # Post Process the path.
+        PostProcess(path)
+        self.pubwaypoints(path)
 
     # Utility to publish a list of (x,y) waypoints. Purely visual (only on RVIZ)
     def pubwaypoints(self, waypoints, timestamp = None):
@@ -276,6 +303,15 @@ class Planner(Node):
 
         # Send the marker array.
         self.pubmarker.publish(markerarraymsg)
+
+    def cb_pmsg(self, msg):
+        try:
+            self.curr_x = msg.pose.position.x
+            self.curr_y = msg.pose.position.y
+            pose_transform = PlanarTransform.fromPose(msg.pose)
+            self.theta = pose_transform.theta()
+        except:
+            self.get_logger().error("Ill-formed /scan message!")
 
 #
 #   Main Code

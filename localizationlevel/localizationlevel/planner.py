@@ -39,8 +39,8 @@ from localizationlevel import vandercorput
 #
 
 MIN_DIST = .3
-NODES = 10000
-K = 4
+NODES = 20000
+K = 10
 WALLTHRESHOLD = .65
 MAP_SIZE = 300
 RESOLUTION = 0.0254

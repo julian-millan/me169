@@ -163,7 +163,7 @@ class Autodrive(Node):
         self.y = curr_y
         self.theta = pose_transform.theta()
         self.interm_theta = math.atan2(self.goal_y - self.y, self.goal_x - self.x)
-        self.get_logger().info('Current Phase: %.2f' % self.phase)
+        #self.get_logger().info('Current Phase: %.2f' % self.phase)
     
         #self.get_logger().info('Current phase: %d' % self.phase)
         

@@ -22,10 +22,10 @@ from geometry_msgs.msg  import PoseStamped
 from tf2_ros.static_transform_broadcaster import StaticTransformBroadcaster
 from shared169.planartransform import PlanarTransform
 from nav_msgs.msg               import Odometry, OccupancyGrid
-from geometry_msgs.msg  import TransformStamped, Vector3
+from geometry_msgs.msg  import TransformStamped, Vector3, Point
 from nav_msgs.msg import Path
 from scipy.spatial import KDTree
-from shapely.geometry   import Point, LineString, Polygon, MultiPolygon
+from shapely.geometry   import LineString, Polygon, MultiPolygon
 from shapely.prepared   import prep
 
 from localizationlevel.astar import AStarNode, astar
@@ -39,13 +39,17 @@ from localizationlevel import vandercorput
 #
 
 MIN_DIST = .3
-NODES = 1000
+NODES = 10000
 K = 4
 WALLTHRESHOLD = .65
+MAP_SIZE = 300
+RESOLUTION = 0.0254
+MAP_DATA = None
+FREE_THRESH = 0.196
 
 
 class A_Node(AStarNode):
-    def __init__(self, x, y, theta):
+    def __init__(self, x, y, theta = 0):
         # Setup the basic A* node.
         super().__init__()
 
@@ -63,7 +67,7 @@ class A_Node(AStarNode):
     # Compute/create an intermediate node.  This can be useful if you
     # need to check the local planner by testing intermediate nodes.
     def intermediate(self, other, alpha):
-        return Node(self.x + alpha * (other.x - self.x),
+        return A_Node(self.x + alpha * (other.x - self.x),
                     self.y + alpha * (other.y - self.y))
 
     # Return a tuple of coordinates, used to compute Euclidean distance.
@@ -87,9 +91,9 @@ class A_Node(AStarNode):
     # PRM functions:
     # Check whether in free space, we use grid space, just make sure it's within the walls
     def inFreespace(self):
-        if self.x < 0.1 or self.x > self.width * self.res - 0.1:
+        if self.x < 0.1 or self.x > MAP_SIZE - 0.1:
             return False
-        if self.y < 0.1 or self.y > self.height * self.res - 0.1:
+        if self.y < 0.1 or self.y > MAP_SIZE - 0.1:
             return False
         return True
 
@@ -100,7 +104,11 @@ class A_Node(AStarNode):
             check_x = check_node.x 
             check_y = check_node.y # need just the x and y values
             # convert to pixel space and check occupancy
-            if self.map_data[round(check_y / self.res), round(check_x / self.res)] > WALLTHRESHOLD:
+            point_u = round(check_x / RESOLUTION)
+            point_v = round(check_y / RESOLUTION)
+            if (0 > point_u or point_u > 299 or 0 > point_v or point_v > 299):
+                return False
+            if  MAP_DATA is not None and MAP_DATA[point_v, point_u] > FREE_THRESH:
                 return False
         return True
 
@@ -116,7 +124,7 @@ def createNodes(N, xmax, ymax):
     nodes = []
     count = 0
     while count < N:
-        node = A_Node((np.random.rand() * xmax), (np.random.rand() * ymax))
+        node = A_Node((np.random.rand() * xmax), (np.random.rand() * ymax), 0)
         if node.inFreespace():
             nodes.append(node)
             count += 1
@@ -199,6 +207,10 @@ class Planner(Node):
         self.height   = mapmsg.info.height
         self.res      = mapmsg.info.resolution
         self.map_data = np.array(mapmsg.data).reshape(self.height, self.width)
+        global MAP_DATA
+        MAP_DATA = self.map_data
+        global RESOLUTION
+        RESOLUTION = self.res
         map2grid = PlanarTransform.fromPose(mapmsg.info.origin)
         # Initialize our wall point storage, each row is like an x,y mapping to a point on the map
         self.map2grid = map2grid
@@ -218,17 +230,18 @@ class Planner(Node):
         msgtime  = Time().from_msg(msg.header.stamp)
         msgframe = msg.header.frame_id
         pose = msg.pose
+        self.get_logger().info("Path time baby")
 
         if msgframe == 'map': # no need to transform
             map2goal = PlanarTransform.fromPose(pose)
             try:
                 goal_x = map2goal.x()
                 goal_y = map2goal.y()
+                temp_theta = map2goal.theta()
                 goal_w = np.cos(temp_theta / 2)
                 goal_z = np.sin(temp_theta / 2)
-                temp_theta = map2goal.theta()
             except:
-                self.get_logger().error("Ill-formed /goal_pose message!")
+                self.get_logger().info("shit broke")
                 return
             self.goal_theta = temp_theta
             
@@ -264,13 +277,19 @@ class Planner(Node):
                 self.get_logger().error("Ill-formed /goal_pose message!")
                 return
             self.goal_theta = temp_theta
+        if MAP_DATA is None:
+            self.get_logger().info("No Map data")
         start_node = A_Node(self.curr_x, self.curr_y, self.theta)
         goal_node = A_Node(goal_x, goal_y, self.goal_theta) # should only need the coordinate points for path planning
-        nodes = createNodes(NODES, self.width, self.height)
+        nodes = createNodes(NODES, self.width * RESOLUTION, self.height * RESOLUTION)
         nodes.append(start_node)
         nodes.append(goal_node)
         connectNearestNeighbors(nodes, K)
+        #self.get_logger().info('node x: %.2f' % start_node.x)
+        #self.get_logger().info('y: %.2f' % start_node.y)
         path = astar(nodes, start_node, goal_node)
+        #self.get_logger().info('path list length: %.2f' % len(path))
+        #self.get_logger().info("We made the path")
 
         # If unable to connect, show the part explored.
         if not path:
@@ -280,16 +299,19 @@ class Planner(Node):
         PostProcess(path)
         self.pubwaypoints(path)
         # Turn our list of nodes into Poses so we can add them to our publish message
+        path_poses = Path()
         pose_list = []
         for node in path:
             new_pose = PoseStamped()
-            new_pose.header.frame = msg.header.frame_id
-            new_pose.header.stamp = msgtime # keeping time may be useful for avoiding the sentry
-            new_pose.position.x = node.x
-            new_pose.position.y = node.y # carry over our position
+            new_pose.header.frame_id = msg.header.frame_id
+            new_pose.header.stamp = msg.header.stamp # keeping time may be useful for avoiding the sentry
+            new_pose.pose.position.x = node.x
+            new_pose.pose.position.y = node.y # carry over our position
             pose_list.append(new_pose)
-        pose_list.header.frame_id = 'map'
-        self.pubpath.publish(pose_list)
+        path_poses.header.frame_id = 'map'
+        path_poses.poses = pose_list
+        self.pubpath.publish(path_poses)
+        self.get_logger().info("Path published")
 
     # Utility to publish a list of (x,y) waypoints. Purely visual (only on RVIZ)
     def pubwaypoints(self, waypoints, timestamp = None):
@@ -301,7 +323,7 @@ class Planner(Node):
         markermsg = Marker()
         markermsg.header.stamp    = timestamp
         #markermsg.header.frame_id = 'map'
-        markermsg.header.frame_id = 'grid'
+        markermsg.header.frame_id = 'map'
         # ALTERNATIVELY, you can use any frame as reference!  If your
         # computation is in 'grid' frame, select that!  AND make sure
         # you have previously broadcast the static TF (see the
@@ -319,7 +341,11 @@ class Planner(Node):
         markermsg.points = []   # For POINTS, draw points at p0, p1, p2, etc.
 
         for pt in waypoints:
-            markermsg.points.append(Point(x=pt[0], y=pt[1], z=0.0))
+            temp_point = Point()
+            temp_point.x = pt.x
+            temp_point.y = pt.y
+            temp_point.z = 0.0
+            markermsg.points.append(temp_point)
 
         # Add the marker message to a marker array (could add more).
         markerarraymsg = MarkerArray()

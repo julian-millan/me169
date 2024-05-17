@@ -69,6 +69,9 @@ class Localize(Node):
         fastgroup = MutuallyExclusiveCallbackGroup()
         slowgroup = MutuallyExclusiveCallbackGroup()
         mediumgroup = MutuallyExclusiveCallbackGroup()
+
+        self.pubmarker = self.create_publisher(
+            MarkerArray, '/visualization_marker_array', 1)
         
         # Start TF2 Listener
         self.tfBuffer = tf2_ros.Buffer()
@@ -119,8 +122,6 @@ class Localize(Node):
         self.create_subscription(
             OccupancyGrid, '/map', self.cb_mapmsg, quality)
                 # Prepare the publisher (latching for new subscribers).
-        self.pubmarker = self.create_publisher(
-            MarkerArray, '/visualization_marker_array', 1)
         
      
      

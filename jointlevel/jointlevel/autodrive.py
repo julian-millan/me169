@@ -93,7 +93,7 @@ class Autodrive(Node):
         self.create_subscription(
             LaserScan, 'scan', self.cb_scanmsg,  1, callback_group=slowgroup)
         # Instead of a pose callback we drive using a path callback
-        self.create_subscription(Path,  'path',  self.cb_pathmsg, 1, callback_group=fastgroup)
+        self.create_subscription(Path,  'path',  self.cb_pathmsg, 1, callback_group=slowgroup)
         
 
         # Report and return.
@@ -163,6 +163,7 @@ class Autodrive(Node):
         self.y = curr_y
         self.theta = pose_transform.theta()
         self.interm_theta = math.atan2(self.goal_y - self.y, self.goal_x - self.x)
+        self.get_logger().info('Current Phase: %.2f' % self.phase)
     
         #self.get_logger().info('Current phase: %d' % self.phase)
         
@@ -173,7 +174,7 @@ class Autodrive(Node):
             msg.linear.x = 0.0
             msg.angular.z = -self.ang_vel()
             self.pubcmd_vel.publish(msg)
-            #self.get_logger().info('Heading: %.2f' % self.heading_diff())
+            self.get_logger().info('Heading: %.2f' % self.heading_diff())
             if np.abs(self.heading_diff()) < MAXHEADDIFF * 0.85: # we have pointed to the goal point, we want a more exact point initially
                 self.phase = 1 # Driving Phase  
   
@@ -222,11 +223,14 @@ class Autodrive(Node):
         msgframe = msg.header.frame_id
         poses = msg.poses
         self.phase = 0 # Reset back to zero
+        self.get_logger().info('Path Length: %.2f' % len(poses))
         while poses: # this loop runs until the list is empty
             # grab our pose from the message
+            self.phase = 0
             pose = poses.pop(0)
+            self.get_logger().info('Path Length: %.2f' % len(poses))
             if msgframe == 'map': # no need to transform
-                map2goal = PlanarTransform.fromPose(pose)
+                map2goal = PlanarTransform.fromPose(pose.pose)
                 try:
                     self.goal_x = map2goal.x()
                     self.goal_y = map2goal.y()
@@ -235,7 +239,7 @@ class Autodrive(Node):
                     self.get_logger().error("Ill-formed /goal_pose message!")
                     return
                 self.goal_theta = temp_theta
-                
+              
             else: # need to get a transform into map   
                 # For ease of processing, convert into a planar transform
                 frame2goal = PlanarTransform.fromPose(pose)
@@ -268,7 +272,7 @@ class Autodrive(Node):
                 self.goal_theta = temp_theta
             while self.phase < 2: # instead of constantly looping for the same pose, keep the code here until we get to the target
                 pass # let the robot drive to the target
-            if self.phase == 2 and poses.length() > 1: # this means we have driven to the target point and don't need to pose, if we have a poses length of 1 we only have the goal left
+            if self.phase >= 2 and len(poses) > 0: # this means we have driven to the target point and don't need to pose, if we have a poses length of 1 we only have the goal left
                 self.phase == 0 # reset, and go back to the top of the loop. drive to the next waypoint
         
         

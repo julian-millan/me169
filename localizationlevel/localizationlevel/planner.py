@@ -45,14 +45,14 @@ WALLTHRESHOLD = .65
 
 
 class A_Node(AStarNode):
-    def __init__(self, x, y):
+    def __init__(self, x, y, theta):
         # Setup the basic A* node.
         super().__init__()
 
         # Define/remember the state/coordinates (x,y).
         self.x = x
         self.y = y
-        #self.theta = theta
+        self.theta = theta
 
     ############
     # Utilities:
@@ -93,12 +93,13 @@ class A_Node(AStarNode):
             return False
         return True
 
-    # Check the local planner - whether this connects to another node.
-    def connectsTo(self, other): # change this to account for potential 
-        for point in vandercorput.sequence(1 / self.distance(other)):
-            check_node = self.intermediate(other, point)
-            check_x = check_node.x
-            check_y = check_node.y
+    # Check the local planner - whether this connects to another node. We check each pixel along the connection to make sure it isn't in an occupied space.
+    def connectsTo(self, other):
+        for point in vandercorput.sequence(1 / self.distance(other)): # from 133b hw3
+            check_node = self.intermediate(other, point) # get an intermediate point
+            check_x = check_node.x 
+            check_y = check_node.y # need just the x and y values
+            # convert to pixel space and check occupancy
             if self.map_data[round(check_y / self.res), round(check_x / self.res)] > WALLTHRESHOLD:
                 return False
         return True
@@ -181,7 +182,7 @@ class Planner(Node):
         self.pubmarker = self.create_publisher(
             MarkerArray, '/planner_visualization_marker_array', 1)
         
-        self.pubpath = self.create_publisher(Path, 'path', 10)
+        self.pubpath = self.create_publisher(Path, 'path', 1)
 
 
     # Shutdown
@@ -229,7 +230,7 @@ class Planner(Node):
             except:
                 self.get_logger().error("Ill-formed /goal_pose message!")
                 return
-            #self.goal_theta = temp_theta
+            self.goal_theta = temp_theta
             
         else: # need to get a transform into map   
             # For ease of processing, convert into a planar transform
@@ -262,9 +263,9 @@ class Planner(Node):
             except:
                 self.get_logger().error("Ill-formed /goal_pose message!")
                 return
-            #self.goal_theta = temp_theta
-        start_node = A_Node(self.curr_x, self.curr_y)
-        goal_node = A_Node(goal_x, goal_y) # should only need the coordinate points for path planning
+            self.goal_theta = temp_theta
+        start_node = A_Node(self.curr_x, self.curr_y, self.theta)
+        goal_node = A_Node(goal_x, goal_y, self.goal_theta) # should only need the coordinate points for path planning
         nodes = createNodes(NODES, self.width, self.height)
         nodes.append(start_node)
         nodes.append(goal_node)
@@ -287,6 +288,7 @@ class Planner(Node):
             new_pose.position.x = node.x
             new_pose.position.y = node.y # carry over our position
             pose_list.append(new_pose)
+        pose_list.header.frame_id = 'map'
         self.pubpath.publish(pose_list)
 
     # Utility to publish a list of (x,y) waypoints. Purely visual (only on RVIZ)
@@ -331,7 +333,7 @@ class Planner(Node):
             self.curr_x = msg.pose.position.x
             self.curr_y = msg.pose.position.y
             pose_transform = PlanarTransform.fromPose(msg.pose)
-            #self.theta = pose_transform.theta()
+            self.theta = pose_transform.theta()
         except:
             self.get_logger().error("Ill-formed /scan message!")
 

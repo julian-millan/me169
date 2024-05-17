@@ -121,6 +121,7 @@ class Localize(Node):
                 # Prepare the publisher (latching for new subscribers).
         self.pubmarker = self.create_publisher(
             MarkerArray, '/visualization_marker_array', 1)
+        
      
      
     # Shutdown

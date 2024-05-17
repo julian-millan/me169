@@ -20,6 +20,8 @@ from geometry_msgs.msg  import PoseStamped
 from visualization_msgs.msg import MarkerArray
 from sensor_msgs.msg    import JointState
 from shared169.planartransform import PlanarTransform
+from nav_msgs.msg import Path
+
 
 
 MAXDIST = 0.05
@@ -86,10 +88,12 @@ class Autodrive(Node):
         # Update to use our pose message from localize rather than odom
         self.create_subscription(
             PoseStamped,  'pose', self.cb_pmsg, 1, callback_group=fastgroup)
-        self.create_subscription(
-            MarkerArray,  'planner_visualization_marker_array', self.cb_gpmsg, 1, callback_group=slowgroup)
+        #self.create_subscription(
+        #    MarkerArray,  'planner_visualization_marker_array', self.cb_gpmsg, 1, callback_group=slowgroup)
         self.create_subscription(
             LaserScan, 'scan', self.cb_scanmsg,  1, callback_group=slowgroup)
+        # Instead of a pose callback we drive using a path callback
+        self.create_subscription(Path,  'path',  self.cb_pathmsg, 1, callback_group=fastgroup)
         
 
         # Report and return.
@@ -209,63 +213,63 @@ class Autodrive(Node):
         
         
             
-    # Goal Pose Path Message Callback
-    def cb_gpmsg(self, msg):
+    # Former Goal Pose Path Message Callback, Now Path Plan Callback
+    def cb_pathmsg(self, msg):
         # This will run in the slowgroup thread.
         # Grab the timestamp, wheel and gyro position/velocities.
         # Grab the message's time and reference frame.
-        msgtime  = Time().from_msg(msg.header.stamp)
+        #msgtime  = Time().from_msg(msg.header.stamp)
         msgframe = msg.header.frame_id
-        # grab our pose from the message
-        pose = msg.pose
-        
+        poses = msg.poses
         self.phase = 0 # Reset back to zero
-        
-        if msgframe == 'map': # no need to transform
-            map2goal = PlanarTransform.fromPose(pose)
-            try:
-                self.goal_x = map2goal.x()
-                self.goal_y = map2goal.y()
-                temp_theta = map2goal.theta()
-                goal_w = np.cos(temp_theta / 2)
-                goal_z = np.sin(temp_theta / 2)
-            except:
-                self.get_logger().error("Ill-formed /goal_pose message!")
-                return
-            self.goal_theta = temp_theta
+        while poses: # this loop runs until the list is empty
+            # grab our pose from the message
+            pose = poses.pop(0)
+            if msgframe == 'map': # no need to transform
+                map2goal = PlanarTransform.fromPose(pose)
+                try:
+                    self.goal_x = map2goal.x()
+                    self.goal_y = map2goal.y()
+                    temp_theta = map2goal.theta()
+                except:
+                    self.get_logger().error("Ill-formed /goal_pose message!")
+                    return
+                self.goal_theta = temp_theta
+                
+            else: # need to get a transform into map   
+                # For ease of processing, convert into a planar transform
+                frame2goal = PlanarTransform.fromPose(pose)
             
-        else: # need to get a transform into map   
-            # For ease of processing, convert into a planar transform
-            frame2goal = PlanarTransform.fromPose(pose)
-        
-            # Start TF2 Listener
-            self.tfBuffer = tf2_ros.Buffer()
-            tflisten      = tf2_ros.TransformListener(
-                self.tfBuffer, self, spin_thread=True)
-           
-            try:
-                tfmsg = self.tfBuffer.lookup_transform(
-                'map', msgframe, Time(), timeout = Duration(seconds=5.0))
-            except tf2_ros.TransformException as ex:
-                self.get_logger().error("Unable to get TF 'map' to 'base'")
-                raise ex
+                # Start TF2 Listener
+                self.tfBuffer = tf2_ros.Buffer()
+                tflisten      = tf2_ros.TransformListener(
+                    self.tfBuffer, self, spin_thread=True)
+            
+                try:
+                    tfmsg = self.tfBuffer.lookup_transform(
+                    'map', msgframe, Time(), timeout = Duration(seconds=5.0))
+                except tf2_ros.TransformException as ex:
+                    self.get_logger().error("Unable to get TF 'map' to 'base'")
+                    raise ex
 
-            # For ease of processing, convert into a planar transform
-            map2frame = PlanarTransform.fromTransform(tfmsg.transform)
-            # Concatenate
-            map2goal = map2frame * frame2goal # should be planar transform with parent goal and child odom
-            # Now redefine our goal values
-        
-            try:
-                self.goal_x = map2goal.x()
-                self.goal_y = map2goal.y()
-                temp_theta = map2goal.theta()
-                goal_w = np.cos(temp_theta / 2)
-                goal_z = np.sin(temp_theta / 2)
-            except:
-                self.get_logger().error("Ill-formed /goal_pose message!")
-                return
-            self.goal_theta = temp_theta
+                # For ease of processing, convert into a planar transform
+                map2frame = PlanarTransform.fromTransform(tfmsg.transform)
+                # Concatenate
+                map2goal = map2frame * frame2goal # should be planar transform with parent goal and child odom
+                # Now redefine our goal values
+            
+                try:
+                    self.goal_x = map2goal.x()
+                    self.goal_y = map2goal.y()
+                    temp_theta = map2goal.theta()
+                except:
+                    self.get_logger().error("Ill-formed /goal_pose message!")
+                    return
+                self.goal_theta = temp_theta
+            while self.phase < 2: # instead of constantly looping for the same pose, keep the code here until we get to the target
+                pass # let the robot drive to the target
+            if self.phase == 2 and poses.length() > 1: # this means we have driven to the target point and don't need to pose, if we have a poses length of 1 we only have the goal left
+                self.phase == 0 # reset, and go back to the top of the loop. drive to the next waypoint
         
         
 
@@ -308,6 +312,7 @@ class Autodrive(Node):
                 return
         if interference == False:
             self.stop_enum = DRIVE_ENUM
+        
 
 #
 #   Main Code

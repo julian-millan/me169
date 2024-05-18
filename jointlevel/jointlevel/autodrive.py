@@ -74,6 +74,9 @@ class Autodrive(Node):
         # Create the publishers for the wheel commands and the
         # odometry information.
         self.pubcmd_vel = self.create_publisher(Twist, 'cmd_vel', 3)
+        
+        # Start pose publisher
+        self.pubpose = self.create_publisher(PoseStamped, 'pose', 10)
 
         # Create different callback groups, each for a different thread.
         # For example, one for "fast" another for "slow" callbacks.  As
@@ -91,6 +94,10 @@ class Autodrive(Node):
         #self.create_subscription(
         #    Odometry,  'odom', self.cb_odommsg, 10, callback_group=fastgroup)
         
+        # Start subscriber to odom
+        self.create_subscription(
+            Odometry,  'odom', self.cb_odommsg, 10, callback_group=fastgroup)
+
         # Update to use our pose message from localize rather than odom
         self.create_subscription(
             PoseStamped,  'pose', self.cb_pmsg, 1, callback_group=fastgroup)
@@ -148,6 +155,35 @@ class Autodrive(Node):
         # Nothing to do except shut down the node.
         self.destroy_node()
 
+    # Odometry Message Callback
+    def cb_odommsg(self, msg):
+        # This will run in the fastgroup thread.
+        # Grab the timestamp, wheel and gyro position/velocities.
+        try:
+            timestamp = msg.header.stamp
+            header_frame_id = msg.header.frame_id
+            child_frame_id = msg.child_frame_id
+            curr_x = msg.pose.pose.position.x
+            curr_y = msg.pose.pose.position.y
+            curr_z = msg.pose.pose.orientation.z
+            curr_w = msg.pose.pose.orientation.w
+        except:
+            self.get_logger().error("Ill-formed /odom message!")
+            return
+        
+        # Create base in odom frame transform object
+        odom2base = PlanarTransform.fromPose(msg.pose.pose) 
+        
+        # determine the robot pose (base frame) in the map frame
+        map2base = self.map2odom * odom2base
+        
+        # Create pose message
+        pose_msg = PoseStamped()
+        pose_msg.header.stamp = timestamp
+        pose_msg.header.frame_id = 'map'
+        pose_msg.pose = map2base.toPose()
+        # Publish pose message
+        self.pubpose.publish(pose_msg)
 
     # Localize Pose Message Callback
     def cb_pmsg(self, msg):

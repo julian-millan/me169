@@ -165,10 +165,8 @@ def generate_launch_description():
         node_wheelcommandplus,
         node_gyro,
         node_autodrive,
-        node_localization,
         node_lidar,
         node_lidarfix,
         node_map_server,
         node_lifecycle,
-        node_planner,
     ])

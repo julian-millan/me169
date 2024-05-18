@@ -39,13 +39,14 @@ from localizationlevel import vandercorput
 #
 
 MIN_DIST = .3
-NODES = 20000
+NODES = 200
 K = 10
 WALLTHRESHOLD = .65
 MAP_SIZE = 300
 RESOLUTION = 0.0254
 MAP_DATA = None
 FREE_THRESH = 0.196
+GRID_SHIFT = 3.81
 
 
 class A_Node(AStarNode):
@@ -91,9 +92,9 @@ class A_Node(AStarNode):
     # PRM functions:
     # Check whether in free space, we use grid space, just make sure it's within the walls
     def inFreespace(self):
-        if self.x < 0.1 or self.x > MAP_SIZE - 0.1:
+        if self.x < - GRID_SHIFT + 0.01 or self.x > GRID_SHIFT - 0.01:
             return False
-        if self.y < 0.1 or self.y > MAP_SIZE - 0.1:
+        if self.y < - GRID_SHIFT + 0.01 or self.y > GRID_SHIFT - 0.01:
             return False
         return True
 
@@ -101,8 +102,8 @@ class A_Node(AStarNode):
     def connectsTo(self, other):
         for point in vandercorput.sequence(1 / self.distance(other)): # from 133b hw3
             check_node = self.intermediate(other, point) # get an intermediate point
-            check_x = check_node.x 
-            check_y = check_node.y # need just the x and y values
+            check_x = check_node.x + GRID_SHIFT # move frames again
+            check_y = check_node.y + GRID_SHIFT # need just the x and y values
             # convert to pixel space and check occupancy
             point_u = round(check_x / RESOLUTION)
             point_v = round(check_y / RESOLUTION)
@@ -124,7 +125,7 @@ def createNodes(N, xmax, ymax):
     nodes = []
     count = 0
     while count < N:
-        node = A_Node((np.random.rand() * xmax), (np.random.rand() * ymax), 0)
+        node = A_Node((np.random.uniform(-1, 1) * (xmax / 2)), (np.random.uniform(-1, 1) * (ymax / 2)), 0)
         if node.inFreespace():
             nodes.append(node)
             count += 1
@@ -285,10 +286,10 @@ class Planner(Node):
         nodes.append(start_node)
         nodes.append(goal_node)
         connectNearestNeighbors(nodes, K)
-        #self.get_logger().info('node x: %.2f' % start_node.x)
-        #self.get_logger().info('y: %.2f' % start_node.y)
+        self.get_logger().info('node x: %.2f' % goal_node.x)
+        self.get_logger().info('y: %.2f' % goal_node.y)
         path = astar(nodes, start_node, goal_node)
-        #self.get_logger().info('path list length: %.2f' % len(path))
+        self.get_logger().info('path list length: %.2f' % len(path))
         #self.get_logger().info("We made the path")
 
         # If unable to connect, show the part explored.
@@ -296,7 +297,7 @@ class Planner(Node):
             self.get_logger().error("Unable to find a path!")
 
         # Post Process the path.
-        PostProcess(path)
+        #PostProcess(path)
         self.pubwaypoints(path)
         # Turn our list of nodes into Poses so we can add them to our publish message
         path_poses = Path()

@@ -222,6 +222,7 @@ class Autodrive(Node):
         #msgtime  = Time().from_msg(msg.header.stamp)
         msgframe = msg.header.frame_id
         poses = msg.poses
+        poses.pop(0)  # we dont need to go to the start node
         self.phase = 0 # Reset back to zero
         self.get_logger().info('Path Length: %.2f' % len(poses))
         while poses: # this loop runs until the list is empty
@@ -283,6 +284,7 @@ class Autodrive(Node):
         # Grab the timestamp, wheel and gyro position/velocities.
         # This will run in the fastgroup thread.
         # Grab the timestamp, wheel and gyro position/velocities.
+        self.get_logger().info("lidar callback")
         try:
             timestamp = msg.header.stamp
             self.max_scan_val = msg.range_max

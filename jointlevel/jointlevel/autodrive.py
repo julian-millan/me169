@@ -94,6 +94,11 @@ class Autodrive(Node):
         #self.create_subscription(
         #    Odometry,  'odom', self.cb_odommsg, 10, callback_group=fastgroup)
         
+        # Start TF2 Listener
+        self.tfBuffer = tf2_ros.Buffer()
+        tflisten      = tf2_ros.TransformListener(
+            self.tfBuffer, self, spin_thread=True)
+
         # Start subscriber to odom
         self.create_subscription(
             Odometry,  'odom', self.cb_odommsg, 10, callback_group=fastgroup)
@@ -313,11 +318,6 @@ class Autodrive(Node):
             else: # need to get a transform into map   
                 # For ease of processing, convert into a planar transform
                 frame2goal = PlanarTransform.fromPose(pose)
-            
-                # Start TF2 Listener
-                self.tfBuffer = tf2_ros.Buffer()
-                tflisten      = tf2_ros.TransformListener(
-                    self.tfBuffer, self, spin_thread=True)
             
                 try:
                     tfmsg = self.tfBuffer.lookup_transform(

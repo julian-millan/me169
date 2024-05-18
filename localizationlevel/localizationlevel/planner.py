@@ -39,14 +39,15 @@ from localizationlevel import vandercorput
 #
 
 MIN_DIST = .3
-NODES = 200
-K = 10
+NODES = 400
+K = 12
 WALLTHRESHOLD = .65
 MAP_SIZE = 300
 RESOLUTION = 0.0254
 MAP_DATA = None
 FREE_THRESH = 0.196
 GRID_SHIFT = 3.81
+TOLERANCE = 5
 
 
 class A_Node(AStarNode):
@@ -96,20 +97,28 @@ class A_Node(AStarNode):
             return False
         if self.y < - GRID_SHIFT + 0.01 or self.y > GRID_SHIFT - 0.01:
             return False
+        point_u = round((self.x + GRID_SHIFT)  / RESOLUTION)
+        point_v = round((self.y + GRID_SHIFT) / RESOLUTION)
+        if (6 > point_u or point_u > 294 or 6 > point_v or point_v > 294):
+                return False
+        if  MAP_DATA is not None and MAP_DATA[point_v, point_u] > FREE_THRESH:
+                return False
+        if  MAP_DATA is not None and np.any(MAP_DATA[max(0, point_v - 4):min(MAP_SIZE, point_v + 5), max(0, point_u - 4):min(MAP_SIZE, point_u + 5)] > FREE_THRESH):
+            return False
         return True
 
     # Check the local planner - whether this connects to another node. We check each pixel along the connection to make sure it isn't in an occupied space.
     def connectsTo(self, other):
-        for point in vandercorput.sequence(1 / self.distance(other)): # from 133b hw3
+        for point in vandercorput.sequence(1 / 8 * self.distance(other)): # from 133b hw3, we bump this up to increase its accuracy
             check_node = self.intermediate(other, point) # get an intermediate point
             check_x = check_node.x + GRID_SHIFT # move frames again
             check_y = check_node.y + GRID_SHIFT # need just the x and y values
             # convert to pixel space and check occupancy
             point_u = round(check_x / RESOLUTION)
             point_v = round(check_y / RESOLUTION)
-            if (0 > point_u or point_u > 299 or 0 > point_v or point_v > 299):
+            if (6 > point_u or point_u > 294 or 6 > point_v or point_v > 294):
                 return False
-            if  MAP_DATA is not None and MAP_DATA[point_v, point_u] > FREE_THRESH:
+            if  MAP_DATA is not None and np.any(MAP_DATA[max(0, point_v - 4):min(MAP_SIZE, point_v + 5), max(0, point_u - 4):min(MAP_SIZE, point_u + 5)] > FREE_THRESH):
                 return False
         return True
 
@@ -153,12 +162,18 @@ def connectNearestNeighbors(nodes, K):
 
 # Post Process the Path
 def PostProcess(path):
-    idx = 0
-    while idx + 2 < len(path):
-        if path[idx].connectsTo(path[idx + 2]):
-            path.remove(path[idx + 1])
-        else:
-            idx += 1
+    # we want to create more intermediate nodes to keep the robot on track
+    i = 0
+    while i < len(path) - 2:
+        # we could add three nodes for every connection?
+        new_node = path[i].intermediate(path[i+1], 0.5 * np.random.uniform(0.5, 1.5)) # random place in the grid between the two
+        if not new_node.inFreespace() or not new_node.connectsTo(path[i]) or not new_node.connectsTo(path[i+1]): # is our new node good?
+            # if not, try again
+            continue
+        path.insert(i+1, new_node) # insert our new now, bumping the second node to third etc
+        i +=2 # increment to skip over the new node
+
+
 
 #
 #   Custom Node Class
@@ -286,8 +301,8 @@ class Planner(Node):
         nodes.append(start_node)
         nodes.append(goal_node)
         connectNearestNeighbors(nodes, K)
-        self.get_logger().info('node x: %.2f' % goal_node.x)
-        self.get_logger().info('y: %.2f' % goal_node.y)
+        #self.get_logger().info('node x: %.2f' % goal_node.x)
+        #self.get_logger().info('y: %.2f' % goal_node.y)
         path = astar(nodes, start_node, goal_node)
         self.get_logger().info('path list length: %.2f' % len(path))
         #self.get_logger().info("We made the path")

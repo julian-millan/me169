@@ -24,15 +24,16 @@ from nav_msgs.msg import Path
 
 
 
-MAXDIST = 0.05
+MAXDIST_BOOST = 0.2
+MAXDIST = 0.075
 MAXHEADDIFF = 0.1
 LINVEL = 0.2
-ANGVEL = 0.7
-TSTOP = 1.3
+ANGVEL = 1.0
+TSTOP = 1.1
 TDRIVE = TSTOP + .2
 ROBOTWIDTH = .2
-STOPDIST = .325
-STOPTURNDIST = .1
+STOPDIST = .3
+STOPTURNDIST = .15
 STOP_ALL_ENUM = 0
 STOP_TURN_ENUM = 1
 DRIVE_ENUM = 2
@@ -64,6 +65,11 @@ class Autodrive(Node):
         
         # Initialize trajectory phases
         self.phase = 0 # Initialize as pointing phase
+
+        # Initialize path list
+        self.path = []
+        self.path_idx = 0
+        self.boost = 0 # little extra juice for travelling between waypoints
         
         # Create the publishers for the wheel commands and the
         # odometry information.
@@ -159,58 +165,77 @@ class Autodrive(Node):
         except:
             self.get_logger().error("Ill-formed /pose message!")
             return
-        self.x = curr_x
-        self.y = curr_y
-        self.theta = pose_transform.theta()
-        self.interm_theta = math.atan2(self.goal_y - self.y, self.goal_x - self.x)
-        #self.get_logger().info('Current Phase: %.2f' % self.phase)
-    
-        #self.get_logger().info('Current phase: %d' % self.phase)
+        if self.path:
+            target = self.path[self.path_idx] # should be zero at the start of each new path object
+            self.goal_x = target.pose.position.x
+            self.goal_y = target.pose.position.y
+            self.goal_theta = 2.0 * math.atan2(target.pose.orientation.z, target.pose.orientation.w)
+            self.x = curr_x
+            self.y = curr_y
+            self.theta = pose_transform.theta()
+            self.interm_theta = math.atan2(self.goal_y - self.y, self.goal_x - self.x)
+
+            if self.path_idx == len(self.path) - 1: # Slow down for final approach
+                self.boost = 0
         
-        # If heading is wrong
-        if self.phase == 0 and self.stop_enum != STOP_TURN_ENUM:
-            # Change heading to point to the goal
-            msg = Twist()
-            msg.linear.x = 0.0
-            msg.angular.z = -self.ang_vel()
-            self.pubcmd_vel.publish(msg)
-            self.get_logger().info('Heading: %.2f' % self.heading_diff())
-            if np.abs(self.heading_diff()) < MAXHEADDIFF * 0.85: # we have pointed to the goal point, we want a more exact point initially
-                self.phase = 1 # Driving Phase  
-  
-        elif self.phase == 1 and self.stop_enum == DRIVE_ENUM:
-            # Move to goal
-            msg = Twist()
-            msg.angular.z = -self.ang_vel()
-            msg.linear.x = self.sat_vel()
-            self.pubcmd_vel.publish(msg)
-            #self.get_logger().info('Heading: %.2f' % self.heading_diff())
-            if self.distance() < MAXDIST: # We are at the goal point
-                self.phase = 2 # Posing phase
-                 
-        elif self.phase == 2 and self.stop_enum != STOP_TURN_ENUM:
-            # turn in place to the goal
-            msg = Twist()
-            msg.linear.x = 0.0
-            msg.angular.z = -self.ang_vel()
-            self.pubcmd_vel.publish(msg)
-            #self.get_logger().info('Heading: %.2f' % self.heading_goal_diff())
-            if np.abs(self.heading_goal_diff()) < MAXHEADDIFF: # we have pointed to the goal
-                self.phase = 3 # Stand still
-                
-        elif self.stop_enum == STOP_ALL_ENUM or self.stop_enum == STOP_TURN_ENUM:
-            msg = Twist()
-            msg.linear.x = 0.0
-            msg.angular.z = 0.0
-            self.get_logger().info("At an obstacle")
-            self.pubcmd_vel.publish(msg) # We need to stay in place, but keep whatever phase we were in
+            #self.get_logger().info('Current phase: %d' % self.phase)
+            #self.get_logger().info('Dist: %.2f' % self.distance())
+
             
-        else:
-            # Stay in place, all phases are false or we are at an obstacle
-            msg = Twist()
-            msg.angular.z = 0.0
-            msg.linear.x = 0.0
-            self.pubcmd_vel.publish(msg)
+            # If heading is wrong
+            if self.phase == 0 and self.stop_enum != STOP_TURN_ENUM:
+                # Change heading to point to the goal
+                msg = Twist()
+                msg.linear.x = 0.0
+                msg.angular.z = -self.ang_vel()
+                self.pubcmd_vel.publish(msg)
+                #self.get_logger().info('Heading: %.2f' % self.heading_diff())
+                if np.abs(self.heading_diff()) < MAXHEADDIFF * 0.85: # we have pointed to the goal point, we want a more exact point initially
+                    self.phase = 1 # Driving Phase  
+                    self.boost = 0.055
+    
+            elif self.phase == 1 and self.stop_enum == DRIVE_ENUM:
+                # Move to goal
+                msg = Twist()
+                msg.angular.z = -self.ang_vel()
+                msg.linear.x = self.sat_vel() + np.sign(self.sat_vel()) * self.boost
+                self.pubcmd_vel.publish(msg)
+                if self.distance() < MAXDIST / 3 and self.path_idx >= len(self.path) - 1: # We are at the goal point, check if we are at the last waypoint
+                    self.phase = 2 # move on to final pose
+                if self.distance() < MAXDIST_BOOST and self.path_idx < len(self.path) - 1:
+                    self.phase = 1
+                    self.path_idx += 1 # keep moving along way points
+                    
+            elif self.phase == 2 and self.stop_enum != STOP_TURN_ENUM:  # we should only be here for our last waypoint aka goal point
+                # turn in place to the goal
+                msg = Twist()
+                msg.linear.x = 0.0
+                msg.angular.z = -self.ang_vel()
+                self.pubcmd_vel.publish(msg)
+                #self.get_logger().info('Heading: %.2f' % self.heading_goal_diff())
+                if np.abs(self.heading_goal_diff()) < MAXHEADDIFF: # we have pointed to the goal
+                    self.phase = 3 # Stand still
+                    
+            elif self.stop_enum == STOP_ALL_ENUM:
+                msg = Twist()
+                msg.linear.x = 0.0
+                msg.angular.z = -self.ang_vel() * 0.75 # turn slower
+                self.get_logger().info("Turning Away from an obstacle")
+                self.pubcmd_vel.publish(msg) # We need to stay in place, but keep whatever phase we were in
+            
+            elif self.stop_enum ==  STOP_TURN_ENUM:
+                msg = Twist()
+                msg.linear.x = 0.0
+                msg.angular.z = 0.0
+                self.get_logger().info("Stuck at an obstacle")
+                self.pubcmd_vel.publish(msg) # We need to stay in place, but keep whatever phase we were in
+                
+            else:
+                # Stay in place, all phases are false or we are at an obstacle
+                msg = Twist()
+                msg.angular.z = 0.0
+                msg.linear.x = 0.0
+                self.pubcmd_vel.publish(msg)
         
         
             
@@ -223,23 +248,22 @@ class Autodrive(Node):
         msgframe = msg.header.frame_id
         poses = msg.poses
         poses.pop(0)  # we dont need to go to the start node
-        self.phase = 0 # Reset back to zero
-        self.get_logger().info('Path Length: %.2f' % len(poses))
-        while poses: # this loop runs until the list is empty
+        self.path_idx = 0
+        self.phase = 0 # restart driving algo
+        self.path = [] # Stop current driving
+        #self.get_logger().info('Path Length: %.2f' % len(poses))
+        for pose in poses: # this loop runs until the list is empty
             # grab our pose from the message
-            self.phase = 0
-            pose = poses.pop(0)
-            self.get_logger().info('Path Length: %.2f' % len(poses))
             if msgframe == 'map': # no need to transform
                 map2goal = PlanarTransform.fromPose(pose.pose)
                 try:
-                    self.goal_x = map2goal.x()
-                    self.goal_y = map2goal.y()
+                    goal_x = map2goal.x()
+                    goal_y = map2goal.y()
                     temp_theta = map2goal.theta()
                 except:
                     self.get_logger().error("Ill-formed /goal_pose message!")
                     return
-                self.goal_theta = temp_theta
+                self.path.append(pose)
               
             else: # need to get a transform into map   
                 # For ease of processing, convert into a planar transform
@@ -264,17 +288,14 @@ class Autodrive(Node):
                 # Now redefine our goal values
             
                 try:
-                    self.goal_x = map2goal.x()
-                    self.goal_y = map2goal.y()
-                    temp_theta = map2goal.theta()
+                    pose.pose.position.x = map2goal.x()
+                    pose.pose.position.y = map2goal.y()
+                    pose.pose.orientation.z = np.sin(map2goal.theta() / 2)
+                    pose.pose.orientation.w = np.cos(map2goal.theta() / 2)
                 except:
                     self.get_logger().error("Ill-formed /goal_pose message!")
                     return
-                self.goal_theta = temp_theta
-            while self.phase < 2: # instead of constantly looping for the same pose, keep the code here until we get to the target
-                pass # let the robot drive to the target
-            if self.phase >= 2 and len(poses) > 0: # this means we have driven to the target point and don't need to pose, if we have a poses length of 1 we only have the goal left
-                self.phase == 0 # reset, and go back to the top of the loop. drive to the next waypoint
+                self.path.append(pose) # we should have added all our poses to the path object while making sure they're in the right frame
         
         
 
@@ -284,7 +305,7 @@ class Autodrive(Node):
         # Grab the timestamp, wheel and gyro position/velocities.
         # This will run in the fastgroup thread.
         # Grab the timestamp, wheel and gyro position/velocities.
-        self.get_logger().info("lidar callback")
+        #self.get_logger().info("lidar callback")
         try:
             timestamp = msg.header.stamp
             self.max_scan_val = msg.range_max

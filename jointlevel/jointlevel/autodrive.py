@@ -173,9 +173,18 @@ class Autodrive(Node):
         
         # Create base in odom frame transform object
         odom2base = PlanarTransform.fromPose(msg.pose.pose) 
+
+        try:
+            tfmsg = self.tfBuffer.lookup_transform(
+            'map', header_frame_id, Time(), timeout = Duration(seconds=5.0))
+        except tf2_ros.TransformException as ex:
+            self.get_logger().error("Unable to get TF 'map' to 'base'")
+            raise ex
         
+        map2odom = PlanarTransform.fromTransform(tfmsg.transform)
+
         # determine the robot pose (base frame) in the map frame
-        map2base = self.map2odom * odom2base
+        map2base = map2odom * odom2base
         
         # Create pose message
         pose_msg = PoseStamped()

@@ -2,7 +2,6 @@
 #
 #   planner.py
 #
-import random
 import rclpy
 import traceback
 import math
@@ -21,12 +20,10 @@ from visualization_msgs.msg     import Marker, MarkerArray
 from geometry_msgs.msg  import PoseStamped
 from tf2_ros.static_transform_broadcaster import StaticTransformBroadcaster
 from shared169.planartransform import PlanarTransform
-from nav_msgs.msg               import Odometry, OccupancyGrid
+from nav_msgs.msg               import OccupancyGrid
 from geometry_msgs.msg  import TransformStamped, Vector3, Point
 from nav_msgs.msg import Path
 from scipy.spatial import KDTree
-from shapely.geometry   import LineString, Polygon, MultiPolygon
-from shapely.prepared   import prep
 
 from localizationlevel.astar import AStarNode, astar
 from localizationlevel import vandercorput
@@ -187,6 +184,11 @@ class Planner(Node):
         fastgroup = MutuallyExclusiveCallbackGroup()
         slowgroup = MutuallyExclusiveCallbackGroup()
 
+        # Start TF2 Listener
+        self.tfBuffer = tf2_ros.Buffer()
+        tflisten      = tf2_ros.TransformListener(
+            self.tfBuffer, self, spin_thread=True)
+
         # Static broadcaster
         self.statictfbroadcaster = StaticTransformBroadcaster(self)
 
@@ -264,11 +266,6 @@ class Planner(Node):
         else: # need to get a transform into map   
             # For ease of processing, convert into a planar transform
             frame2goal = PlanarTransform.fromPose(pose)
-        
-            # Start TF2 Listener
-            self.tfBuffer = tf2_ros.Buffer()
-            tflisten      = tf2_ros.TransformListener(
-                self.tfBuffer, self, spin_thread=True)
            
             try:
                 tfmsg = self.tfBuffer.lookup_transform(

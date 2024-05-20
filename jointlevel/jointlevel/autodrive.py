@@ -85,6 +85,11 @@ class Autodrive(Node):
         fastgroup = MutuallyExclusiveCallbackGroup()
         slowgroup = MutuallyExclusiveCallbackGroup()
 
+        # Start TF2 Listener
+        self.tfBuffer = tf2_ros.Buffer()
+        tflisten      = tf2_ros.TransformListener(
+            self.tfBuffer, self, spin_thread=True)
+
         # Then create the subscribers and assign to the groups.
         # For example:
         #   /odom arrives at 50Hz and has to process quickly.
@@ -107,7 +112,6 @@ class Autodrive(Node):
             LaserScan, 'scan', self.cb_scanmsg,  1, callback_group=slowgroup)
         # Instead of a pose callback we drive using a path callback
         self.create_subscription(Path,  'path',  self.cb_pathmsg, 1, callback_group=slowgroup)
-        
 
         # Report and return.
         self.get_logger().info("Autodrive running")
@@ -173,11 +177,6 @@ class Autodrive(Node):
         
         # Create base in odom frame transform object
         odom2base = PlanarTransform.fromPose(msg.pose.pose) 
-
-        # Start TF2 Listener
-        self.tfBuffer = tf2_ros.Buffer()
-        tflisten      = tf2_ros.TransformListener(
-            self.tfBuffer, self, spin_thread=True)
 
         try:
             tfmsg = self.tfBuffer.lookup_transform(
@@ -291,6 +290,7 @@ class Autodrive(Node):
             
     # Former Goal Pose Path Message Callback, Now Path Plan Callback
     def cb_pathmsg(self, msg):
+        self.get_logger().info("ayo, start movin")
         # This will run in the slowgroup thread.
         # Grab the timestamp, wheel and gyro position/velocities.
         # Grab the message's time and reference frame.
@@ -318,11 +318,6 @@ class Autodrive(Node):
             else: # need to get a transform into map   
                 # For ease of processing, convert into a planar transform
                 frame2goal = PlanarTransform.fromPose(pose)
-
-                # Start TF2 Listener
-                self.tfBuffer = tf2_ros.Buffer()
-                tflisten      = tf2_ros.TransformListener(
-                    self.tfBuffer, self, spin_thread=True)
             
                 try:
                     tfmsg = self.tfBuffer.lookup_transform(

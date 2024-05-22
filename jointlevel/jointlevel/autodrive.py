@@ -249,7 +249,7 @@ class Autodrive(Node):
                 msg.angular.z = -self.ang_vel()
                 msg.linear.x = self.sat_vel() + np.sign(self.sat_vel()) * self.boost
                 self.pubcmd_vel.publish(msg)
-                if self.distance() < MAXDIST / 3 and self.path_idx >= len(self.path) - 1: # We are at the goal point, check if we are at the last waypoint
+                if self.distance() < MAXDIST and self.path_idx >= len(self.path) - 1: # We are at the goal point, check if we are at the last waypoint
                     self.phase = 2 # move on to final pose
                 if self.distance() < MAXDIST_BOOST and self.path_idx < len(self.path) - 1:
                     self.phase = 1

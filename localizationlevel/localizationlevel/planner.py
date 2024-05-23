@@ -307,7 +307,7 @@ class Planner(Node):
 
         if EXPLORE == True:
             # Explore the map, moving to each node in a 9x9 grid
-            scaling_factors = [-0.25, 0.0, 0.25]
+            scaling_factors = [-0.75, 0.0, 0.75]
             nine_nodes = [(x * (self.width * RESOLUTION / 2), y * (self.height * RESOLUTION / 2)) for x in scaling_factors for y in scaling_factors]
             mid_path = []
             for node in nine_nodes:

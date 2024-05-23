@@ -312,6 +312,7 @@ class Planner(Node):
             mid_path = []
             for node in nine_nodes:
                 # Check to see if each node is in freespace, otherwise ignore
+                node = A_Node(node[0], node[1], 0)
                 if node.inFreespace():
                     mid_path.append(node)
                     nodes.append(node)

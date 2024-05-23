@@ -7,6 +7,7 @@ import traceback
 import math
 import numpy as np
 import tf2_ros
+import time
 
 from rclpy.node                 import Node
 from rclpy.time                 import Time, Duration
@@ -253,6 +254,18 @@ class Autodrive(Node):
                     self.phase = 2 # move on to final pose
                 if self.distance() < MAXDIST_BOOST and self.path_idx < len(self.path) - 1:
                     self.phase = 1
+                    localize_time = time.time()
+                    while time.time() - localize_time < 2: # wait and localize
+                        msg.angular.z = 0.0
+                        msg.linear.x = 0.0
+                        self.pubcmd_vel.publish(msg)
+                        self.get_logger().info("localizing")
+                    hunt_time = time.time()
+                    while time.time() - hunt_time < 2:
+                        msg.angular.z = ANGVEL * 0.5  # look around slowly
+                        msg.linear.x = 0.0
+                        self.pubcmd_vel.publish(msg)
+                        self.get_logger().info("looking for treasure")
                     self.path_idx += 1 # keep moving along way points
                     
             elif self.phase == 2 and self.stop_enum != STOP_TURN_ENUM:  # we should only be here for our last waypoint aka goal point
@@ -267,9 +280,19 @@ class Autodrive(Node):
                     
             elif self.stop_enum == STOP_ALL_ENUM:
                 msg = Twist()
-                msg.linear.x = 0.0
-                msg.angular.z = -self.ang_vel() * 0.75 # turn slower
-                self.get_logger().info("Turning Away from an obstacle")
+                reverse_time = time.time()
+                while time.time() - reverse_time < 1.5:
+                    msg.linear.x = -0.05
+                    msg.angular.z = 0.0
+                    self.get_logger().info("Moving Away from an obstacle")
+                    self.pubcmd_vel.publish(msg)
+                turn_time = time.time()
+                while time.time() - turn_time < 1:
+                    msg.linear.x = 0.0
+                    msg.angular.z = -ANGVEL  # turn out of danger
+                    self.get_logger().info("Moving Away from an obstacle")
+                    self.pubcmd_vel.publish(msg)
+                self.get_logger().info("Moving Away from an obstacle")
                 self.pubcmd_vel.publish(msg) # We need to stay in place, but keep whatever phase we were in
             
             elif self.stop_enum ==  STOP_TURN_ENUM:

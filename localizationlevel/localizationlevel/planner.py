@@ -161,7 +161,8 @@ def connectNearestNeighbors(nodes, K):
             if nodes[i].connectsTo(nodes[n]):
                 nodes[i].neighbors.add(nodes[n])
                 nodes[n].neighbors.add(nodes[i])
-
+            # else:
+            #     Planner.get_logger().info("no connect")
 # Post Process the Path
 def PostProcess(path):
     # we want to create more intermediate nodes to keep the robot on track
@@ -303,16 +304,32 @@ class Planner(Node):
             self.get_logger().info("No Map data")
 
         # Create all nodes we need 
-        nodes = createNodes(NODES, self.width * RESOLUTION, self.height * RESOLUTION)
+        nodes = createNodes(NODES * 2, self.width * RESOLUTION, self.height * RESOLUTION)
 
         if EXPLORE == True:
             # Explore the map, moving to each node in a 9x9 grid
-            scaling_factors = [-0.75, 0.0, 0.75]
-            nine_nodes = [(x * (self.width * RESOLUTION / 2), y * (self.height * RESOLUTION / 2)) for x in scaling_factors for y in scaling_factors]
+            nine_nodes = []
+            node_1 = A_Node(0.0, 0.25 * self.height * RESOLUTION / 2, 0.0)
+            nine_nodes.append(node_1)
+            node_2 = A_Node(-0.5 * self.width * RESOLUTION / 2, 0.25 * self.height * RESOLUTION / 2, 0.0)
+            nine_nodes.append(node_2)
+            node_3 = A_Node(0.5 * self.width * RESOLUTION / 2, 0.25 * self.height * RESOLUTION / 2, 0.0)
+            nine_nodes.append(node_3)
+            node_4 = A_Node(-0.5 * self.width * RESOLUTION / 2, 0.5 * self.height * RESOLUTION / 2, 0.0)
+            nine_nodes.append(node_4)
+            node_5 = A_Node(0.0, 0.5 * self.height * RESOLUTION / 2, 0.0)
+            nine_nodes.append(node_5)
+            node_6 =  A_Node(0.5 * self.width * RESOLUTION / 2, 0.5 * self.height * RESOLUTION / 2, 0.0)
+            nine_nodes.append(node_6)
+            node_7 = A_Node(-0.5 * self.width * RESOLUTION / 2, -0.1 * self.height * RESOLUTION / 2, 0.0)
+            nine_nodes.append(node_7)
+            node_8 = A_Node(0.0, -0.1 * self.height * RESOLUTION / 2, 0.0)
+            nine_nodes.append(node_8)
+            node_9 =  A_Node(0.5 * self.width * RESOLUTION / 2, -0.1 * self.height * RESOLUTION / 2, 0.0)
+            nine_nodes.append(node_9)
             mid_path = []
             for node in nine_nodes:
                 # Check to see if each node is in freespace, otherwise ignore
-                node = A_Node(node[0], node[1], 0)
                 # self.get_logger().info('node x: %.2f' % node.x)
                 # self.get_logger().info('node y: %.2f' % node.y)
                 if node.inFreespace():
@@ -322,16 +339,25 @@ class Planner(Node):
             explore_path = []
             explore_path.append(mid_path[0])
             self.pubwaypoints(mid_path)
+            connectNearestNeighbors(nodes, K* 1.5)
             while count < len(mid_path) - 2:
-                # Always acces last node, in case we skip one because we can't find a path
-                temp_path = astar(nodes, explore_path[len(explore_path) - 1], mid_path[count + 1])
+                # Always access last node, in case we skip one because we can't find a path
+                start_node = explore_path[len(explore_path) - 1]
+                end_node = mid_path[count + 1]
+                if isinstance(start_node, list):
+                    start_node = start_node[0]
+                self.get_logger().info(str(start_node))
+                temp_path = astar(nodes, start_node, end_node)
                 if not temp_path:
                     self.get_logger().error("Unable to find a path!")
                 else:
-                    explore_path.append(temp_path)
+                    for node in temp_path:
+                        explore_path.append(node)
                 count += 1
-            # self.pubwaypoints(explore_path)
-            self.get_logger().info('explore list length: %.2f' % len(explore_path))
+                    # Make sure we add the last node in the path
+            explore_path.append(mid_path[len(mid_path) - 1])
+            self.get_logger().info('explore path length: %.2f' % len(explore_path))
+            self.pubwaypoints(explore_path)
 
             # Turn our list of nodes into Poses so we can add them to our publish message
             path_poses = Path()
@@ -349,8 +375,9 @@ class Planner(Node):
             self.get_logger().info("Explore Path published")        
 
         # Keep callback in place until two minutes has passed or until we reach the last explore node
-        while time.time() - start_time < EXLORE_TIME or A_Node((self.curr_x), (self.curr_y), 0).distanc(explore_path[len(explore_path - 1)]) < 0.1:
+        while time.time() - start_time < EXLORE_TIME or A_Node((self.curr_x), (self.curr_y), 0).distance(explore_path[len(explore_path) - 1]) < 0.1:
             continue
+        self.get_logger().info("done exploring")
 
         # This takes us straight to the end point
         start_node = A_Node(self.curr_x, self.curr_y, self.theta)
@@ -358,9 +385,11 @@ class Planner(Node):
 
         nodes.append(start_node)
         nodes.append(goal_node)
-        connectNearestNeighbors(nodes, K)
+        # Try more exact planning for a goal pose
         #self.get_logger().info('node x: %.2f' % goal_node.x)
         #self.get_logger().info('y: %.2f' % goal_node.y)
+        nodes = createNodes(NODES, self.width * RESOLUTION, self.height * RESOLUTION)
+        connectNearestNeighbors(nodes, K+2)
         path = astar(nodes, start_node, goal_node)
         self.get_logger().info('path list length: %.2f' % len(path))
         #self.get_logger().info("We made the path")

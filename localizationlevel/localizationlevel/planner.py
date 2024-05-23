@@ -317,6 +317,7 @@ class Planner(Node):
                     mid_path.append(node)
                     nodes.append(node)
             count = 0
+            self.get_logger().info('mid path list length: %.2f' % len(mid_path))
             explore_path = []
             explore_path.append(mid_path[0])
             while count < len(mid_path) - 2:

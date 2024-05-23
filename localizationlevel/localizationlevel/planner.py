@@ -321,7 +321,7 @@ class Planner(Node):
             while count < len(mid_path) - 2:
                 # Always acces last node, in case we skip one because we can't find a path
                 temp_path = astar(nodes, temp_path[len(temp_path - 1)], mid_path[count + 1])
-                if not path:
+                if not temp_path:
                     self.get_logger().error("Unable to find a path!")
                 else:
                     explore_path.append(temp_path)

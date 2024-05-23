@@ -7,6 +7,7 @@ import traceback
 import math
 import numpy as np
 import tf2_ros
+import time
 
 from rclpy.node                 import Node
 from rclpy.qos                  import QoSProfile, DurabilityPolicy
@@ -45,6 +46,10 @@ MAP_DATA = None
 FREE_THRESH = 0.196
 GRID_SHIFT = 3.81
 TOLERANCE = 5
+
+EXPLORE = True
+KNOWN_OBST = False
+EXLORE_TIME = 120
 
 
 class A_Node(AStarNode):
@@ -245,6 +250,8 @@ class Planner(Node):
 
     # Goal Pose Message Callback
     def cb_gpmsg(self, msg):
+        # Get the start time
+        start_time = time.time()
         msgtime  = Time().from_msg(msg.header.stamp)
         msgframe = msg.header.frame_id
         pose = msg.pose
@@ -290,11 +297,59 @@ class Planner(Node):
                 self.get_logger().error("Ill-formed /goal_pose message!")
                 return
             self.goal_theta = temp_theta
+
+        
         if MAP_DATA is None:
             self.get_logger().info("No Map data")
+
+        # Create all nodes we need 
+        nodes = createNodes(NODES, self.width * RESOLUTION, self.height * RESOLUTION)
+
+        if EXPLORE == True:
+            # Explore the map, moving to each node in a 9x9 grid
+            scaling_factors = [0.25, 0.5, 0.75]
+            nine_nodes = [(x * self.width * RESOLUTION, y * self.height * RESOLUTION) for x in scaling_factors for y in scaling_factors]
+            mid_path = []
+            for node in nine_nodes:
+                # Check to see if each node is in freespace, otherwise ignore
+                if node.inFreespace():
+                    mid_path.append(node)
+                    nodes.append(node)
+            count = 0
+            explore_path = []
+            while count < len(mid_path) - 2:
+                # Always acces last node, in case we skip one because we can't find a path
+                temp_path = astar(nodes, temp_path[len(temp_path - 1)], mid_path[count + 1])
+                if not path:
+                    self.get_logger().error("Unable to find a path!")
+                else:
+                    explore_path.append(temp_path)
+                count += 1
+            self.pubwaypoints(explore_path)
+
+            # Turn our list of nodes into Poses so we can add them to our publish message
+            path_poses = Path()
+            pose_list = []
+            for node in explore_path:
+                new_pose = PoseStamped()
+                new_pose.header.frame_id = msg.header.frame_id
+                new_pose.header.stamp = msg.header.stamp # keeping time may be useful for avoiding the sentry
+                new_pose.pose.position.x = node.x
+                new_pose.pose.position.y = node.y # carry over our position
+                pose_list.append(new_pose)
+            path_poses.header.frame_id = 'map'
+            path_poses.poses = pose_list
+            self.pubpath.publish(path_poses)
+            self.get_logger().info("Explore Path published")        
+
+        # Keep callback in place until two minutes has passed or until we reach the last explore node
+        while time.time() - start_time < EXLORE_TIME or A_Node((self.curr_x), (self.curr_y), 0).distanc(explore_path[len(explore_path - 1)]) < 0.1:
+            continue
+
+        # This takes us straight to the end point
         start_node = A_Node(self.curr_x, self.curr_y, self.theta)
         goal_node = A_Node(goal_x, goal_y, self.goal_theta) # should only need the coordinate points for path planning
-        nodes = createNodes(NODES, self.width * RESOLUTION, self.height * RESOLUTION)
+
         nodes.append(start_node)
         nodes.append(goal_node)
         connectNearestNeighbors(nodes, K)

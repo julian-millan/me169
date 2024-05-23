@@ -308,7 +308,7 @@ class Planner(Node):
         if EXPLORE == True:
             # Explore the map, moving to each node in a 9x9 grid
             scaling_factors = [-0.25, 0.0, 0.25]
-            nine_nodes = [(x * self.width * RESOLUTION / 2, y * self.height * RESOLUTION / 2) for x in scaling_factors for y in scaling_factors]
+            nine_nodes = [(x * (self.width * RESOLUTION / 2), y * (self.height * RESOLUTION / 2)) for x in scaling_factors for y in scaling_factors]
             mid_path = []
             for node in nine_nodes:
                 # Check to see if each node is in freespace, otherwise ignore
@@ -321,8 +321,10 @@ class Planner(Node):
             count = 0
             explore_path = []
             explore_path.append(mid_path[0])
-            self.pubwaypoints(mid_path)
+            self.pubwaypoints(nodes)
+            #self.pubwaypoints(mid_path)
             while count < len(mid_path) - 2:
+                nodes = createNodes(NODES, self.width * RESOLUTION, self.height * RESOLUTION)
                 # Always acces last node, in case we skip one because we can't find a path
                 temp_path = astar(nodes, explore_path[len(explore_path) - 1], mid_path[count + 1])
                 if not temp_path:

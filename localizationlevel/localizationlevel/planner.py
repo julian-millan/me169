@@ -313,15 +313,15 @@ class Planner(Node):
             for node in nine_nodes:
                 # Check to see if each node is in freespace, otherwise ignore
                 node = A_Node(node[0], node[1], 0)
-                self.get_logger().info('node x: %.2f' % node.x)
-                self.get_logger().info('node y: %.2f' % node.y)
+                # self.get_logger().info('node x: %.2f' % node.x)
+                # self.get_logger().info('node y: %.2f' % node.y)
                 if node.inFreespace():
                     mid_path.append(node)
                     nodes.append(node)
             count = 0
-            self.get_logger().info('mid path list length: %.2f' % len(mid_path))
             explore_path = []
             explore_path.append(mid_path[0])
+            self.pubwaypoints(mid_path)
             while count < len(mid_path) - 2:
                 # Always acces last node, in case we skip one because we can't find a path
                 temp_path = astar(nodes, explore_path[len(explore_path) - 1], mid_path[count + 1])

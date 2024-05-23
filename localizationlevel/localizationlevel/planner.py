@@ -321,10 +321,9 @@ class Planner(Node):
             count = 0
             explore_path = []
             explore_path.append(mid_path[0])
-            self.pubwaypoints(nodes)
+            self.pubwaypoints(nine_nodes)
             #self.pubwaypoints(mid_path)
             while count < len(mid_path) - 2:
-                nodes = createNodes(NODES, self.width * RESOLUTION, self.height * RESOLUTION)
                 # Always acces last node, in case we skip one because we can't find a path
                 temp_path = astar(nodes, explore_path[len(explore_path) - 1], mid_path[count + 1])
                 if not temp_path:

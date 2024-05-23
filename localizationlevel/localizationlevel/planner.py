@@ -307,7 +307,7 @@ class Planner(Node):
 
         if EXPLORE == True:
             # Explore the map, moving to each node in a 9x9 grid
-            scaling_factors = [0.25, 0.5, 0.75]
+            scaling_factors = [-0.25, 0.0, 0.25]
             nine_nodes = [(x * self.width * RESOLUTION / 2, y * self.height * RESOLUTION / 2) for x in scaling_factors for y in scaling_factors]
             mid_path = []
             for node in nine_nodes:
@@ -330,7 +330,7 @@ class Planner(Node):
                 else:
                     explore_path.append(temp_path)
                 count += 1
-            #self.pubwaypoints(explore_path)
+            # self.pubwaypoints(explore_path)
             self.get_logger().info('explore list length: %.2f' % len(explore_path))
 
             # Turn our list of nodes into Poses so we can add them to our publish message

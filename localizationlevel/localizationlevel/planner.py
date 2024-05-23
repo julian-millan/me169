@@ -310,6 +310,7 @@ class Planner(Node):
             scaling_factors = [0.25, 0.5, 0.75]
             nine_nodes = [(x * self.width * RESOLUTION, y * self.height * RESOLUTION) for x in scaling_factors for y in scaling_factors]
             mid_path = []
+            self.get_logger().info('node list length: %.2f' % len(nine_nodes))
             for node in nine_nodes:
                 # Check to see if each node is in freespace, otherwise ignore
                 node = A_Node(node[0], node[1], 0)

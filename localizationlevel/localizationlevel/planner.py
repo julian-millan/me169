@@ -38,7 +38,7 @@ from localizationlevel import vandercorput
 
 MIN_DIST = .3
 NODES = 400
-K = 12
+K = 8
 WALLTHRESHOLD = .65
 MAP_SIZE = 300
 RESOLUTION = 0.0254
@@ -383,12 +383,12 @@ class Planner(Node):
         start_node = A_Node(self.curr_x, self.curr_y, self.theta)
         goal_node = A_Node(goal_x, goal_y, self.goal_theta) # should only need the coordinate points for path planning
 
-        nodes.append(start_node)
-        nodes.append(goal_node)
         # Try more exact planning for a goal pose
         #self.get_logger().info('node x: %.2f' % goal_node.x)
         #self.get_logger().info('y: %.2f' % goal_node.y)
         nodes = createNodes(NODES, self.width * RESOLUTION, self.height * RESOLUTION)
+        nodes.append(start_node)
+        nodes.append(goal_node)
         connectNearestNeighbors(nodes, K+2)
         path = astar(nodes, start_node, goal_node)
         self.get_logger().info('path list length: %.2f' % len(path))

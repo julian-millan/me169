@@ -188,7 +188,7 @@ class Localize(Node):
         r = []
         p = []
         idx = 0 # start loop
-        increment = 5 # how often are we taking points?
+        increment = 4 # how often are we taking points?
         if self.wallptmap is not None:
             while idx < self.num_points:
                 dist = msg.ranges[idx]

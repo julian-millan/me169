@@ -32,8 +32,8 @@ LINVEL = 0.2
 ANGVEL = 1.0
 TSTOP = 1.1
 TDRIVE = TSTOP + .2
-ROBOTWIDTH = .2
-STOPDIST = .3
+ROBOTWIDTH = .21
+STOPDIST = .31
 STOPTURNDIST = .15
 STOP_ALL_ENUM = 0
 STOP_TURN_ENUM = 1
@@ -71,6 +71,11 @@ class Autodrive(Node):
         self.path = []
         self.path_idx = 0
         self.boost = 0 # little extra juice for travelling between waypoints
+
+        self.explore = 0
+        self.obs_x = 0
+        self.obs_y = 0
+        self.obs_angle = 0
         
         # Create the publishers for the wheel commands and the
         # odometry information.
@@ -203,6 +208,8 @@ class Autodrive(Node):
     def cb_pmsg(self, msg):
         # This will run in the fastgroup thread.
         # Grab the timestamp, wheel and gyro position/velocities.
+        path_count = 0
+        self.explore += 1
         pose_transform = map2goal = PlanarTransform.fromPose(msg.pose)
         try:
             timestamp = msg.header.stamp
@@ -254,19 +261,27 @@ class Autodrive(Node):
                     self.phase = 2 # move on to final pose
                 if self.distance() < MAXDIST_BOOST and self.path_idx < len(self.path) - 1:
                     self.phase = 1
-                    localize_time = time.time()
-                    while time.time() - localize_time < 2: # wait and localize
-                        msg.angular.z = 0.0
-                        msg.linear.x = 0.0
-                        self.pubcmd_vel.publish(msg)
-                        self.get_logger().info("localizing")
-                    hunt_time = time.time()
-                    while time.time() - hunt_time < 2:
-                        msg.angular.z = ANGVEL * 0.5  # look around slowly
-                        msg.linear.x = 0.0
-                        self.pubcmd_vel.publish(msg)
-                        self.get_logger().info("looking for treasure")
+                    if path_count % 6 == 0:
+                        localize_time = time.time()
+                        while time.time() - localize_time < 1.5: # wait and localize
+                            msg.angular.z = 0.0
+                            msg.linear.x = 0.0
+                            self.pubcmd_vel.publish(msg)
+                            self.get_logger().info("localizing")
+                        hunt_time = time.time()
+                        while time.time() - hunt_time < 2 * np.pi: # turn all the way around
+                            msg.angular.z = ANGVEL  # look around slowly
+                            msg.linear.x = 0.0
+                            self.pubcmd_vel.publish(msg)
+                            self.get_logger().info("looking for treasure")
+                        localize_time = time.time()
+                        while time.time() - localize_time < 1.5: # wait and localize
+                            msg.angular.z = 0.0
+                            msg.linear.x = 0.0
+                            self.pubcmd_vel.publish(msg)
+                            self.get_logger().info("localizing")
                     self.path_idx += 1 # keep moving along way points
+                    path_count += 1
                     
             elif self.phase == 2 and self.stop_enum != STOP_TURN_ENUM:  # we should only be here for our last waypoint aka goal point
                 # turn in place to the goal
@@ -282,14 +297,14 @@ class Autodrive(Node):
                 msg = Twist()
                 reverse_time = time.time()
                 while time.time() - reverse_time < 1.5:
-                    msg.linear.x = -0.05
+                    msg.linear.x = -0.04 * np.sign(np.pi - self.obs_angle)
                     msg.angular.z = 0.0
                     self.get_logger().info("Moving Away from an obstacle")
                     self.pubcmd_vel.publish(msg)
                 turn_time = time.time()
-                while time.time() - turn_time < 1:
+                while time.time() - turn_time < np.pi / 4: # turn perpendicular
                     msg.linear.x = 0.0
-                    msg.angular.z = -ANGVEL  # turn out of danger
+                    msg.angular.z = ANGVEL * np.sign(self.heading_diff())  # turn out of danger
                     self.get_logger().info("Moving Away from an obstacle")
                     self.pubcmd_vel.publish(msg)
                 self.get_logger().info("Moving Away from an obstacle")
@@ -297,9 +312,19 @@ class Autodrive(Node):
             
             elif self.stop_enum ==  STOP_TURN_ENUM:
                 msg = Twist()
-                msg.linear.x = 0.0
-                msg.angular.z = 0.0
-                self.get_logger().info("Stuck at an obstacle")
+                reverse_time = time.time()
+                while time.time() - reverse_time < 1.5:
+                    msg.linear.x = -0.04 * np.sign(np.pi - self.obs_angle)
+                    msg.angular.z = 0.0
+                    self.get_logger().info("Moving Away from an obstacle")
+                    self.pubcmd_vel.publish(msg)
+                turn_time = time.time()
+                while time.time() - turn_time < np.pi / 4: # turn perpendicular
+                    msg.linear.x = 0.0
+                    msg.angular.z = ANGVEL * np.sign(self.heading_diff())  # turn out of danger
+                    self.get_logger().info("Moving Away from an obstacle")
+                    self.pubcmd_vel.publish(msg)
+                self.get_logger().info("Moving Away from an obstacle")
                 self.pubcmd_vel.publish(msg) # We need to stay in place, but keep whatever phase we were in
                 
             else:
@@ -401,6 +426,9 @@ class Autodrive(Node):
                 if point_y > 0 and point_y < STOPDIST:
                     self.stop_enum = STOP_ALL_ENUM
                     interference = True
+                    self.obs_angle = angle
+                    self.obs_x = point_x
+                    self.obs_y = point_y
             if np.sqrt(point_x ** 2 + point_y ** 2) < STOPTURNDIST:
                 self.stop_enum = STOP_TURN_ENUM
                 interference = True

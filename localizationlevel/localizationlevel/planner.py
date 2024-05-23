@@ -330,7 +330,7 @@ class Planner(Node):
                 else:
                     explore_path.append(temp_path)
                 count += 1
-            self.pubwaypoints(explore_path)
+            #self.pubwaypoints(explore_path)
             self.get_logger().info('explore list length: %.2f' % len(explore_path))
 
             # Turn our list of nodes into Poses so we can add them to our publish message

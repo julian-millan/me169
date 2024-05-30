@@ -111,7 +111,7 @@ class A_Node(AStarNode):
 
     # Check the local planner - whether this connects to another node. We check each pixel along the connection to make sure it isn't in an occupied space.
     def connectsTo(self, other):
-        for point in vandercorput.sequence(1 / 8 * self.distance(other)): # from 133b hw3, we bump this up to increase its accuracy
+        for point in vandercorput.sequence(1 / 8.5 * self.distance(other)): # from 133b hw3, we bump this up to increase its accuracy
             check_node = self.intermediate(other, point) # get an intermediate point
             check_x = check_node.x + GRID_SHIFT # move frames again
             check_y = check_node.y + GRID_SHIFT # need just the x and y values
@@ -308,27 +308,11 @@ class Planner(Node):
 
         if EXPLORE == True:
             # Explore the map, moving to each node in a 9x9 grid
-            nine_nodes = []
-            node_1 = A_Node(0.0, 0.25 * self.height * RESOLUTION / 2, 0.0)
-            nine_nodes.append(node_1)
-            node_2 = A_Node(-0.5 * self.width * RESOLUTION / 2, 0.25 * self.height * RESOLUTION / 2, 0.0)
-            nine_nodes.append(node_2)
-            node_3 = A_Node(0.5 * self.width * RESOLUTION / 2, 0.25 * self.height * RESOLUTION / 2, 0.0)
-            nine_nodes.append(node_3)
-            node_4 = A_Node(-0.5 * self.width * RESOLUTION / 2, 0.5 * self.height * RESOLUTION / 2, 0.0)
-            nine_nodes.append(node_4)
-            node_5 = A_Node(0.0, 0.5 * self.height * RESOLUTION / 2, 0.0)
-            nine_nodes.append(node_5)
-            node_6 =  A_Node(0.5 * self.width * RESOLUTION / 2, 0.5 * self.height * RESOLUTION / 2, 0.0)
-            nine_nodes.append(node_6)
-            node_7 = A_Node(-0.5 * self.width * RESOLUTION / 2, -0.1 * self.height * RESOLUTION / 2, 0.0)
-            nine_nodes.append(node_7)
-            node_8 = A_Node(0.0, -0.1 * self.height * RESOLUTION / 2, 0.0)
-            nine_nodes.append(node_8)
-            node_9 =  A_Node(0.5 * self.width * RESOLUTION / 2, -0.1 * self.height * RESOLUTION / 2, 0.0)
-            nine_nodes.append(node_9)
+            x_vals = [0.0, -0.5 * self.width * RESOLUTION / 2, 0.5 * self.width * RESOLUTION / 2, 0.75 * self.width * RESOLUTION / 2]
+            y_vals = [-.1 * self.height * RESOLUTION / 2, 0.25 * self.height * RESOLUTION / 2, 0.5 * self.height * RESOLUTION / 2]
+            explore_nodes = [A_Node(x, y) for x in x_vals for y in y_vals]
             mid_path = []
-            for node in nine_nodes:
+            for node in explore_nodes:
                 # Check to see if each node is in freespace, otherwise ignore
                 # self.get_logger().info('node x: %.2f' % node.x)
                 # self.get_logger().info('node y: %.2f' % node.y)

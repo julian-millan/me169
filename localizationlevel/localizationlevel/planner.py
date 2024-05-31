@@ -373,6 +373,7 @@ class Planner(Node):
         nodes = createNodes(NODES, self.width * RESOLUTION, self.height * RESOLUTION)
         nodes.append(start_node)
         nodes.append(goal_node)
+        self.pubwaypoints(nodes)
         connectNearestNeighbors(nodes, K+2)
         path = astar(nodes, start_node, goal_node)
         self.get_logger().info('path list length: %.2f' % len(path))

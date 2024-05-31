@@ -308,8 +308,8 @@ class Planner(Node):
 
         if EXPLORE == True:
             # Explore the map, moving to each node in a 9x9 grid
-            x_vals = [0.0, -0.5 * self.width * RESOLUTION / 2, 0.5 * self.width * RESOLUTION / 2, 0.75 * self.width * RESOLUTION / 2]
-            y_vals = [-.1 * self.height * RESOLUTION / 2, 0.25 * self.height * RESOLUTION / 2, 0.5 * self.height * RESOLUTION / 2]
+            x_vals = [0.0, -0.5 * self.width * RESOLUTION / 2, 0.5 * self.width * RESOLUTION / 2]
+            y_vals = [-.25 * self.height * RESOLUTION / 2, -.1 * self.height * RESOLUTION / 2, 0.25 * self.height * RESOLUTION / 2, 0.5 * self.height * RESOLUTION / 2]
             explore_nodes = [A_Node(x, y) for x in x_vals for y in y_vals]
             mid_path = []
             for node in explore_nodes:
@@ -320,7 +320,7 @@ class Planner(Node):
                     mid_path.append(node)
                     nodes.append(node)
             count = 0
-            explore_path = []
+            explore_path = [A_Node(self.curr_x, self.curr_y)]
             explore_path.append(mid_path[0])
             self.pubwaypoints(mid_path)
             connectNearestNeighbors(nodes, K* 1.5)

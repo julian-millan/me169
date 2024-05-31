@@ -261,7 +261,7 @@ class Autodrive(Node):
                     self.phase = 2 # move on to final pose
                 if self.distance() < MAXDIST_BOOST and self.path_idx < len(self.path) - 1:
                     self.phase = 1
-                    if path_count % 6 == 0:
+                    if path_count % 20 == 0:
                         localize_time = time.time()
                         while time.time() - localize_time < 1.5: # wait and localize
                             msg.angular.z = 0.0

@@ -111,7 +111,7 @@ class A_Node(AStarNode):
 
     # Check the local planner - whether this connects to another node. We check each pixel along the connection to make sure it isn't in an occupied space.
     def connectsTo(self, other):
-        for point in vandercorput.sequence(1 / 8.5 * self.distance(other)): # from 133b hw3, we bump this up to increase its accuracy
+        for point in vandercorput.sequence(1 / 9 * self.distance(other)): # from 133b hw3, we bump this up to increase its accuracy
             check_node = self.intermediate(other, point) # get an intermediate point
             check_x = check_node.x + GRID_SHIFT # move frames again
             check_y = check_node.y + GRID_SHIFT # need just the x and y values
@@ -304,7 +304,7 @@ class Planner(Node):
             self.get_logger().info("No Map data")
 
         # Create all nodes we need 
-        nodes = createNodes(NODES * 2, self.width * RESOLUTION, self.height * RESOLUTION)
+        nodes = createNodes(NODES * 2, self.width * self.res, self.height * self.res)
 
         if EXPLORE == True:
             # Explore the map, moving to each node in a 9x9 grid

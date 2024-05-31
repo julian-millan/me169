@@ -36,7 +36,7 @@ from localizationlevel import vandercorput
 #   List of obstacles/objects as well as the start/goal.
 #
 
-MIN_DIST = .3
+MIN_DIST = 8
 NODES = 400
 K = 8
 WALLTHRESHOLD = .65
@@ -105,7 +105,7 @@ class A_Node(AStarNode):
                 return False
         if  MAP_DATA is not None and MAP_DATA[point_v, point_u] > FREE_THRESH:
                 return False
-        if  MAP_DATA is not None and np.any(MAP_DATA[max(0, point_v - 4):min(MAP_SIZE, point_v + 5), max(0, point_u - 4):min(MAP_SIZE, point_u + 5)] > FREE_THRESH):
+        if  MAP_DATA is not None and np.any(MAP_DATA[max(0, point_v - MIN_DIST):min(MAP_SIZE, point_v + MIN_DIST + 1), max(0, point_u - MIN_DIST):min(MAP_SIZE, point_u + MIN_DIST + 1)] > FREE_THRESH):
             return False
         return True
 

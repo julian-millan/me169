@@ -24,6 +24,7 @@ from shared169.planartransform import PlanarTransform
 from nav_msgs.msg               import OccupancyGrid
 from geometry_msgs.msg  import TransformStamped, Vector3, Point
 from nav_msgs.msg import Path
+from roboheist_msgs.msg import GameState, RoboheistInfo, SentryState
 from scipy.spatial import KDTree
 
 from localizationlevel.astar import AStarNode, astar
@@ -213,6 +214,12 @@ class Planner(Node):
         # Prepare the publisher (latching for new subscribers).
         self.pubmarker = self.create_publisher(
             MarkerArray, '/planner_visualization_marker_array', 1)
+        self.create_subscription(
+            OccupancyGrid, '/game_state', self.cb_gsmsg, 1, callback_group=slowgroup)
+        self.create_subscription(
+            OccupancyGrid, '/roboheist_info', self.cb_rimsg, 1, callback_group=slowgroup)
+        self.create_subscription(
+            OccupancyGrid, '/sentry_state', self.cb_ssmsg, 1, callback_group=slowgroup)
         
         self.pubpath = self.create_publisher(Path, 'path', 1)
 
@@ -221,6 +228,15 @@ class Planner(Node):
     def shutdown(self):
         # Nothing to do except shut down the node.
         self.destroy_node() 
+
+    def cb_gsmsg(self, gsmsg):
+        self.get_logger.info('Game State Received!')
+
+    def cb_rimsg(self, gsmsg):
+        self.get_logger.info('Roboheist Info Received!')
+
+    def cb_ssmsg(self, gsmsg):
+        self.get_logger.info('Sentry State Received!')
 
     # Map Message Callback    
     def cb_mapmsg(self, mapmsg):

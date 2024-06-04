@@ -150,6 +150,12 @@ def generate_launch_description():
     name           = 'planner',
     package        = 'localizationlevel',
     executable     = 'planner')
+
+    # Configure a camera node
+    node_detector = Node(
+    name           = 'detector',
+    package        = 'shared169',
+    executable     = 'detector')
     
     
 
@@ -169,4 +175,5 @@ def generate_launch_description():
         node_lidarfix,
         node_map_server,
         node_lifecycle,
+        node_detector
     ])

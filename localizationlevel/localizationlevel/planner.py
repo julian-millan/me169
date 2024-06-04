@@ -24,7 +24,7 @@ from shared169.planartransform import PlanarTransform
 from nav_msgs.msg               import OccupancyGrid
 from geometry_msgs.msg  import TransformStamped, Vector3, Point
 from nav_msgs.msg import Path
-from src.common.roboheist_msgs.msg import GameState, RoboHeistInfo, SentryState
+from roboheist_msgs.msg import GameState, RoboHeistInfo, SentryState
 from scipy.spatial import KDTree
 
 from localizationlevel.astar import AStarNode, astar

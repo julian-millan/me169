@@ -17,7 +17,7 @@ import time
 #   Constants
 #
 # FIXME: You will  want to adjust this for your IMU.
-GYRO_SCALE_ADJUSTMENT =  1.0135     # Multiplicative scale adjustment
+GYRO_SCALE_ADJUSTMENT =  1.054  # Multiplicative scale adjustment
 
 
 #

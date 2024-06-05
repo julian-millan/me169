@@ -35,9 +35,9 @@ from tf2_ros.static_transform_broadcaster import StaticTransformBroadcaster
 
 
 # No idea if any of these numbers are right yet
-DT = 0.3
+DT = 0.1
 T_LOCALIZE = 1.0
-BIG_FRAC = (DT * 2) / T_LOCALIZE
+BIG_FRAC = (1.0) / T_LOCALIZE
 SMALL_FRAC = DT / T_LOCALIZE
 VERY_SMALL_FRAC = (DT * 0.5) / T_LOCALIZE
 WALLTHRESHOLD = .65
@@ -188,7 +188,7 @@ class Localize(Node):
         r = []
         p = []
         idx = 0 # start loop
-        increment = 4 # how often are we taking points?
+        increment = 10 # how often are we taking points?
         if self.wallptmap is not None:
             while idx < self.num_points:
                 dist = msg.ranges[idx]

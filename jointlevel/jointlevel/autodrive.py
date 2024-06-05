@@ -28,7 +28,7 @@ from nav_msgs.msg import Path
 MAXDIST_BOOST = 0.2
 MAXDIST = 0.075
 MAXHEADDIFF = 0.1
-LINVEL = 0.2
+LINVEL = 0.12
 ANGVEL = 1.0
 TSTOP = 1.1
 TDRIVE = TSTOP + .2
@@ -63,6 +63,7 @@ class Autodrive(Node):
         self.angle_start = 0.0
         self.angle_end = 0.0
         self.angle_incr = 0.0
+        self.start_time = 0
         
         # Initialize trajectory phases
         self.phase = 0 # Initialize as pointing phase
@@ -261,7 +262,7 @@ class Autodrive(Node):
                     self.phase = 2 # move on to final pose
                 if self.distance() < MAXDIST_BOOST and self.path_idx < len(self.path) - 1:
                     self.phase = 1
-                    if path_count % 20 == 0:
+                    if time.time() % 17.5 < 1:
                         localize_time = time.time()
                         while time.time() - localize_time < 1.5: # wait and localize
                             msg.angular.z = 0.0
@@ -297,35 +298,37 @@ class Autodrive(Node):
                 msg = Twist()
                 reverse_time = time.time()
                 while time.time() - reverse_time < 1.5:
-                    msg.linear.x = -0.04 * np.sign(np.pi - self.obs_angle)
+                    msg.linear.x = -0.1
                     msg.angular.z = 0.0
                     self.get_logger().info("Moving Away from an obstacle")
                     self.pubcmd_vel.publish(msg)
-                turn_time = time.time()
-                while time.time() - turn_time < np.pi / 4: # turn perpendicular
-                    msg.linear.x = 0.0
-                    msg.angular.z = ANGVEL * np.sign(self.heading_diff())  # turn out of danger
-                    self.get_logger().info("Moving Away from an obstacle")
-                    self.pubcmd_vel.publish(msg)
-                self.get_logger().info("Moving Away from an obstacle")
+                # turn_time = time.time()
+                # while time.time() - turn_time < np.pi / 4: # turn perpendicular
+                #     msg.linear.x = 0.0
+                #     msg.angular.z = ANGVEL * np.sign(self.heading_diff())  # turn out of danger
+                #     self.get_logger().info("Moving Away from an obstacle")
+                #     self.pubcmd_vel.publish(msg)
+                #self.get_logger().info("Moving Away from an obstacle")
                 self.pubcmd_vel.publish(msg) # We need to stay in place, but keep whatever phase we were in
+                self.phase = 0
             
             elif self.stop_enum ==  STOP_TURN_ENUM:
                 msg = Twist()
                 reverse_time = time.time()
                 while time.time() - reverse_time < 1.5:
-                    msg.linear.x = -0.04 * np.sign(np.pi - self.obs_angle)
+                    msg.linear.x = -0.1
                     msg.angular.z = 0.0
                     self.get_logger().info("Moving Away from an obstacle")
                     self.pubcmd_vel.publish(msg)
-                turn_time = time.time()
-                while time.time() - turn_time < np.pi / 4: # turn perpendicular
-                    msg.linear.x = 0.0
-                    msg.angular.z = ANGVEL * np.sign(self.heading_diff())  # turn out of danger
-                    self.get_logger().info("Moving Away from an obstacle")
-                    self.pubcmd_vel.publish(msg)
-                self.get_logger().info("Moving Away from an obstacle")
+                # turn_time = time.time()
+                # while time.time() - turn_time < np.pi / 4: # turn perpendicular
+                #     msg.linear.x = 0.0
+                #     msg.angular.z = ANGVEL * np.sign(self.heading_diff())  # turn out of danger
+                #     self.get_logger().info("Moving Away from an obstacle")
+                #     self.pubcmd_vel.publish(msg)
+                # self.get_logger().info("Moving Away from an obstacle")
                 self.pubcmd_vel.publish(msg) # We need to stay in place, but keep whatever phase we were in
+                self.phase = 0
                 
             else:
                 # Stay in place, all phases are false or we are at an obstacle
@@ -338,6 +341,7 @@ class Autodrive(Node):
             
     # Former Goal Pose Path Message Callback, Now Path Plan Callback
     def cb_pathmsg(self, msg):
+        self.start_time = time.time()
         self.get_logger().info("ayo, start movin")
         # This will run in the slowgroup thread.
         # Grab the timestamp, wheel and gyro position/velocities.

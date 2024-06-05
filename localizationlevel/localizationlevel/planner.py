@@ -37,7 +37,7 @@ from localizationlevel import vandercorput
 #   List of obstacles/objects as well as the start/goal.
 #
 
-MIN_DIST = 10
+MIN_DIST = 8
 NODES = 400
 K = 8
 WALLTHRESHOLD = .65
@@ -324,8 +324,8 @@ class Planner(Node):
 
         if EXPLORE == True:
             # Explore the map, moving to each node in a 9x9 grid
-            x_vals = [0.0, -0.5 * self.width * RESOLUTION / 2, 0.5 * self.width * RESOLUTION / 2]
-            y_vals = [-.25 * self.height * RESOLUTION / 2, -.1 * self.height * RESOLUTION / 2, 0.25 * self.height * RESOLUTION / 2, 0.5 * self.height * RESOLUTION / 2]
+            x_vals = [0.0, -0.4 * self.width * RESOLUTION / 2, 0.4 * self.width * RESOLUTION / 2, -0.55 * self.width * RESOLUTION / 2]
+            y_vals = [-0.1 * self.height * RESOLUTION / 2, -0.55 * self.height * RESOLUTION / 2, -.25 * self.height * RESOLUTION / 2, 0.5 * self.height * RESOLUTION / 2]
             explore_nodes = [A_Node(x, y) for x in x_vals for y in y_vals]
             mid_path = []
             for node in explore_nodes:
@@ -337,10 +337,10 @@ class Planner(Node):
                     nodes.append(node)
             count = 0
             explore_path = [A_Node(self.curr_x, self.curr_y)]
-            explore_path.append(mid_path[0])
+            explore_path.append(mid_path[2])
             self.pubwaypoints(mid_path)
             connectNearestNeighbors(nodes, K* 1.5)
-            while count < len(mid_path) - 2:
+            while count < len(mid_path) - 1:
                 # Always access last node, in case we skip one because we can't find a path
                 start_node = explore_path[len(explore_path) - 1]
                 end_node = mid_path[count + 1]
@@ -378,9 +378,23 @@ class Planner(Node):
         while time.time() - start_time < EXLORE_TIME or A_Node((self.curr_x), (self.curr_y), 0).distance(explore_path[len(explore_path) - 1]) < 0.1:
             continue
         self.get_logger().info("done exploring")
+        start_node = A_Node(self.curr_x, self.curr_y, self.theta)
+        # Publish one pose with our current position to stop the driving
+        path_poses = Path()
+        pose_list = []
+        new_pose = PoseStamped()
+        new_pose.header.frame_id = msg.header.frame_id
+        new_pose.header.stamp = msg.header.stamp # keeping time may be useful for avoiding the sentry
+        new_pose.pose.position.x = start_node.x
+        new_pose.pose.position.y = start_node.y # carry over our position
+        pose_list.append(new_pose)
+        path_poses.header.frame_id = 'map'
+        path_poses.poses = pose_list
+        self.pubpath.publish(path_poses)
+        self.get_logger().info("Stopping exploration")
 
         # This takes us straight to the end point
-        start_node = A_Node(self.curr_x, self.curr_y, self.theta)
+
         goal_node = A_Node(goal_x, goal_y, self.goal_theta) # should only need the coordinate points for path planning
 
         # Try more exact planning for a goal pose
@@ -389,9 +403,15 @@ class Planner(Node):
         nodes = createNodes(NODES, self.width * RESOLUTION, self.height * RESOLUTION)
         nodes.append(start_node)
         nodes.append(goal_node)
-        self.pubwaypoints(nodes)
+        #self.pubwaypoints(nodes)
         connectNearestNeighbors(nodes, K+2)
         path = astar(nodes, start_node, goal_node)
+        while not path:
+            nodes.append(start_node)
+            nodes.append(goal_node)
+            connectNearestNeighbors(nodes, K+2)
+            self.get_logger().error("Unable to find a path!")
+            path = astar(nodes, start_node, goal_node)
         self.get_logger().info('path list length: %.2f' % len(path))
         #self.get_logger().info("We made the path")
 

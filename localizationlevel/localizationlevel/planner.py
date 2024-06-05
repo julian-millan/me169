@@ -201,8 +201,8 @@ class Planner(Node):
 
         # Initialize map2grid as an identity transform
         self.map2grid = PlanarTransform.unity()
-        
-        # Give a sentry heading
+
+        # Which way is the sentry heading
         self.sentry_dir = 0
 
 
@@ -213,16 +213,20 @@ class Planner(Node):
         self.create_subscription(
             PoseStamped,  'pose', self.cb_pmsg, 1, callback_group=fastgroup)
         self.create_subscription(
+            Path,  'new_pose', self.cb_rpmsg, 1, callback_group=slowgroup)
+        self.create_subscription(
             PoseStamped,  'goal_pose', self.cb_gpmsg, 1, callback_group=slowgroup)
         # Prepare the publisher (latching for new subscribers).
         self.pubmarker = self.create_publisher(
             MarkerArray, '/planner_visualization_marker_array', 1)
         self.create_subscription(
-            OccupancyGrid, '/game_state', self.cb_gsmsg, 1, callback_group=slowgroup)
+            GameState, '/game_state', self.cb_gsmsg, 1, callback_group=slowgroup)
         self.create_subscription(
-            OccupancyGrid, '/roboheist_info', self.cb_rimsg, 1, callback_group=slowgroup)
+            RoboHeistInfo, '/roboheist_info', self.cb_rimsg, 1, callback_group=slowgroup)
         self.create_subscription(
-            OccupancyGrid, '/sentry_state', self.cb_ssmsg, 1, callback_group=slowgroup)
+            SentryState, '/sentry_state', self.cb_ssmsg, 1, callback_group=slowgroup)
+        self.create_subscription(
+            OccupancyGrid, '/occupancy_map', self.cb_ommsg, 1, callback_group=slowgroup)
         
         self.pubpath = self.create_publisher(Path, 'path', 1)
 
@@ -232,10 +236,34 @@ class Planner(Node):
         # Nothing to do except shut down the node.
         self.destroy_node() 
 
+    def cb_rpmsg(self):
+        
+        self.pubwaypoints(path)
+        # Turn our list of nodes into Poses so we can add them to our publish message
+        path_poses = Path()
+        pose_list = []
+        for node in path:
+            new_pose = PoseStamped()
+            new_pose.header.frame_id = msg.header.frame_id
+            new_pose.header.stamp = msg.header.stamp # keeping time may be useful for avoiding the sentry
+            new_pose.pose.position.x = node.x
+            new_pose.pose.position.y = node.y # carry over our position
+            pose_list.append(new_pose)
+        path_poses.header.frame_id = 'map'
+        path_poses.poses = pose_list
+        self.pubpath.publish(path_poses)
+        self.get_logger().info("Path published")
+
+    def cb_ommsg(self, ommsg):
+        self.get_logger.info('Occupancy Map Received!')
+        self.map_data = np.array(ommsg.data).reshape(self.height, self.width)
+        global MAP_DATA
+        MAP_DATA = self.map_data
+
     def cb_gsmsg(self, gsmsg):
         self.get_logger.info('Game State Received!')
 
-    def cb_rimsg(self, gsmsg):
+    def cb_rimsg(self, rimmsg):
         self.get_logger.info('Roboheist Info Received!')
 
     def cb_ssmsg(self, ssmsg):
@@ -244,7 +272,6 @@ class Planner(Node):
         except:
             self.get_logger.error('Incorrect Sentry State Message')
         self.sentry_dir = np.sign(amplitude) # should be positive 1 or negative 1 depending on CW or CCW
-        self.get_logger.info('Sentry State Received!')
         self.get_logger.info('Sentry State Received!')
 
     # Map Message Callback    
@@ -255,9 +282,11 @@ class Planner(Node):
         self.width    = mapmsg.info.width
         self.height   = mapmsg.info.height
         self.res      = mapmsg.info.resolution
-        self.map_data = np.array(mapmsg.data).reshape(self.height, self.width)
+        self.orig_map_data = np.array(mapmsg.data).reshape(self.height, self.width)
+        self.map_data = self.orig_map_data
         global MAP_DATA
         MAP_DATA = self.map_data
+        
         global RESOLUTION
         RESOLUTION = self.res
         map2grid = PlanarTransform.fromPose(mapmsg.info.origin)
@@ -379,7 +408,7 @@ class Planner(Node):
                     nodes.append(node)
             count = 0
             explore_path = [A_Node(self.curr_x, self.curr_y)]
-            explore_path.append(mid_path[0])
+            explore_path.append(mid_path[2])
             self.pubwaypoints(mid_path)
             connectNearestNeighbors(nodes, K* 1.5)
             while count < len(mid_path) - 1:
@@ -444,8 +473,8 @@ class Planner(Node):
         #self.get_logger().info('y: %.2f' % goal_node.y)
         nodes = createNodes(NODES, self.width * RESOLUTION, self.height * RESOLUTION)
         nodes.append(start_node)
+        nodes.append(helper_node)
         nodes.append(goal_node)
-        #self.pubwaypoints(nodes)
         connectNearestNeighbors(nodes, K+2)
         path = astar(nodes, start_node, goal_node)
         while not path:

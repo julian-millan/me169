@@ -42,6 +42,7 @@ SMALL_FRAC = DT / T_LOCALIZE
 VERY_SMALL_FRAC = (DT * 0.5) / T_LOCALIZE
 WALLTHRESHOLD = .65
 MAXDIST = 0.25
+OCC_INC = .065
 
 #
 #   Custom Node Class
@@ -72,6 +73,9 @@ class Localize(Node):
 
         self.pubmarker = self.create_publisher(
             MarkerArray, '/visualization_marker_array', 1)
+        
+        self.pub_occ_map = self.create_publisher(
+            OccupancyGrid, '/occupancy_map', 1)
         
         # Start TF2 Listener
         self.tfBuffer = tf2_ros.Buffer()
@@ -214,6 +218,7 @@ class Localize(Node):
                 dist = np.sqrt((point_x - (uw * self.res)) ** 2 + (point_y - (vw * self.res)) ** 2)
                 if dist > MAXDIST:
                     continue
+                self.occ_map[point_y, point_u] += OCC_INC
                 r.append((point_x, point_y))
                 p.append((uw * self.res, vw * self.res))
             if len(r) > 1:
@@ -224,6 +229,9 @@ class Localize(Node):
         # Updating this at the end should allow one pass with BIG_FRAC if it gets set to that
         self.update_fraction = SMALL_FRAC # Keep the odometry from drifting, with reasonable lidar data
         self.publines(p, r, timestamp=timestamp)
+        og = OccupancyGrid()
+        og.data = np.array(self.occ_map).flatten()
+        self.pub_occ_map(og)
         self.broadcast(timestamp)
 
     def broadcast(self, timestamp):
@@ -316,6 +324,8 @@ class Localize(Node):
         for v in range(height):
             for u in range(width):
                 self.wallptmap[v,u] = self.nearestwallpt(u,v)
+
+        self.occ_map = self.wallptmap.copy()
 
 
         # map data needs to be converted to a 2D array

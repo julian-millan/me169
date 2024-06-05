@@ -27,8 +27,8 @@ from nav_msgs.msg import Path
 
 MAXDIST_BOOST = 0.2
 MAXDIST = 0.075
-MAXHEADDIFF = 0.1
-LINVEL = 0.13
+MAXHEADDIFF = 0.125
+LINVEL = 0.15
 ANGVEL = 1.0
 TSTOP = 1.1
 TDRIVE = TSTOP + .2
@@ -256,7 +256,7 @@ class Autodrive(Node):
                 msg.angular.z = -self.ang_vel()
                 self.pubcmd_vel.publish(msg)
                 #self.get_logger().info('Heading: %.2f' % self.heading_diff())
-                if np.abs(self.heading_diff()) < MAXHEADDIFF * 0.85: # we have pointed to the goal point, we want a more exact point initially
+                if np.abs(self.heading_diff()) < MAXHEADDIFF: # we have pointed to the goal point, we want a more exact point initially
                     self.phase = 1 # Driving Phase  
                     self.boost = 0.055
     
@@ -269,7 +269,10 @@ class Autodrive(Node):
                 if self.distance() < MAXDIST and self.path_idx >= len(self.path) - 1: # We are at the goal point, check if we are at the last waypoint
                     self.phase = 2 # move on to final pose
                 if self.distance() < MAXDIST_BOOST and self.path_idx < len(self.path) - 1:
-                    self.phase = 1
+                    if self.heading_diff() > 1.75 * MAXHEADDIFF:
+                        self.phase = 0
+                    else:
+                        self.phase = 1
                     if time.time() % 17.5 < 1:
                         localize_time = time.time()
                         while time.time() - localize_time < 1: # wait and localize
@@ -306,7 +309,7 @@ class Autodrive(Node):
                 msg = Twist()
                 reverse_time = time.time()
                 replan = False
-                if self.backup_idx == self.path_idx:
+                if self.backup_idx == self.path_idx and self.backup_count > 4: # replan only if we try for a while and we're on the same node
                     replan = True
                 while time.time() - reverse_time < 1:
                     msg.linear.x = -0.1

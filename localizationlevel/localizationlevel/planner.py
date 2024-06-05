@@ -196,6 +196,7 @@ class Planner(Node):
         fastgroup = MutuallyExclusiveCallbackGroup()
         mediumgroup = MutuallyExclusiveCallbackGroup()
         slowgroup = MutuallyExclusiveCallbackGroup()
+        replangroup = MutuallyExclusiveCallbackGroup()
 
         # Start TF2 Listener
         self.tfBuffer = tf2_ros.Buffer()
@@ -207,9 +208,14 @@ class Planner(Node):
 
         # Initialize map2grid as an identity transform
         self.map2grid = PlanarTransform.unity()
+        
+        self.pubpath = self.create_publisher(Path, 'path', 1)
 
         # Which way is the sentry heading
         self.sentry_dir = 0
+        
+        self.goal_path = None
+        self.goal_heading = False # are we heading to the goal?
 
 
         quality = QoSProfile(durability=DurabilityPolicy.TRANSIENT_LOCAL,
@@ -218,8 +224,6 @@ class Planner(Node):
         OccupancyGrid, '/map', self.cb_mapmsg, quality)
         self.create_subscription(
             PoseStamped,  'pose', self.cb_pmsg, 1, callback_group=fastgroup)
-        self.create_subscription(
-            Path,  'new_pose', self.cb_rpmsg, 1, callback_group=slowgroup)
         self.create_subscription(
             PoseStamped,  'goal_pose', self.cb_gpmsg, 1, callback_group=slowgroup)
         # Prepare the publisher (latching for new subscribers).
@@ -231,8 +235,9 @@ class Planner(Node):
             SentryState, '/sentry_state', self.cb_ssmsg, 1, callback_group=mediumgroup)
         self.create_subscription(
             OccupancyGrid, '/occupancy_map', self.cb_ommsg, 1, callback_group=slowgroup)
+        self.create_subscription(
+            Path, '/new_plan', self.cb_rpmsg, 1, callback_group=replangroup)
         
-        self.pubpath = self.create_publisher(Path, 'path', 1)
 
 
     # Shutdown
@@ -241,17 +246,31 @@ class Planner(Node):
         self.destroy_node() 
 
     def cb_rpmsg(self, msg):
+        self.get_logger().info("replan callback")
         start_node = A_Node(self.curr_x, self.curr_y)
         new_pose = PoseStamped()
         new_pose.header.frame_id = msg.header.frame_id
         new_pose.header.stamp = msg.header.stamp # keeping time may be useful for avoiding the sentry
         new_pose.pose.position.x = start_node.x
         new_pose.pose.position.y = start_node.y # carry over our position
-        pose_list = []
-        nodes = createNodes(NODES * 2, self.width * self.res, self.height * self.res)
+        end_node = A_Node(msg.poses[0].pose.position.x, msg.poses[0].pose.position.y)
+        nodes = createNodes(NODES * 1.5, self.width * self.res, self.height * self.res)
         nodes.append(start_node)
-        end_node = A_Node(msg.poses[0].x, msg.poses[0].y)
+        nodes.append(end_node)
+        connectNearestNeighbors(nodes, K*2)
         path = astar(nodes, start_node, end_node)
+        while not path: # do this while updating current position until we get something
+            start_node = A_Node(self.curr_x, self.curr_y)
+            new_pose = PoseStamped()
+            new_pose.header.frame_id = msg.header.frame_id
+            new_pose.header.stamp = msg.header.stamp # keeping time may be useful for avoiding the sentry
+            new_pose.pose.position.x = start_node.x
+            new_pose.pose.position.y = start_node.y # carry over our position
+            nodes = createNodes(NODES * 2, self.width * self.res, self.height * self.res)
+            nodes.append(start_node)
+            nodes.append(end_node)
+            connectNearestNeighbors(nodes, K*2)
+            path = astar(nodes, start_node, end_node)
         if not path:
             self.get_logger().error("Unable to find a path!")
         else:
@@ -267,12 +286,15 @@ class Planner(Node):
             for pose in pose_list:
                 node = A_Node(pose.pose.position.x, pose.pose.position.y)
                 path.append(node)
-        self.pubwaypoints(path)
-        path_poses = Path()
-        path_poses.header.frame_id = 'map'
-        path_poses.poses = pose_list
-        self.pubpath.publish(path_poses)
-        self.get_logger().info("Path published")
+        path.pop(1)
+        #pose_list.pop(1)
+        if not self.goal_path or self.goal_heading == True: # don't publish a replan if we are processing a goal path
+            self.pubwaypoints(path)
+            path_poses = Path()
+            path_poses.header.frame_id = 'map'
+            path_poses.poses = pose_list
+            self.pubpath.publish(path_poses)
+            self.get_logger().info("Path published")
 
     def cb_ommsg(self, ommsg):
         self.get_logger().info('Occupancy Map Received!')
@@ -290,6 +312,8 @@ class Planner(Node):
     def cb_ssmsg(self, ssmsg):
         try:
             amplitude = ssmsg.info.active if ssmsg.info.active else 0
+            if not ssmsg.info.active:
+                self.get_logger().info("no sensor info")
         except:
             self.get_logger().error('Incorrect Sentry State Message')
         self.sentry_dir = np.sign(amplitude) # should be positive 1 or negative 1 depending on CW or CCW
@@ -375,7 +399,7 @@ class Planner(Node):
             self.goal_theta = temp_theta
 
         
-        if MAP_DATA is None:
+        while MAP_DATA is None:
             self.get_logger().info("No Map data")
 
         # Create all nodes we need 
@@ -386,10 +410,9 @@ class Planner(Node):
             x_vals = [0.0, -0.4 * self.width * RESOLUTION / 2, 0.4 * self.width * RESOLUTION / 2, -0.55 * self.width * RESOLUTION / 2]
             y_vals = [-0.1 * self.height * RESOLUTION / 2, -0.55 * self.height * RESOLUTION / 2, -.25 * self.height * RESOLUTION / 2, 0.5 * self.height * RESOLUTION / 2]
             explore_nodes = []
-            self.sentry_dir = -1
             if self.sentry_dir < 0:  # moving clockwise?
                 # send the robot right first
-                first_node = A_Node(0.0, 0.5 * self.height * RESOLUTION / 2)
+                first_node = A_Node(-0.25, 0.55 * self.height * RESOLUTION / 2)
                 second_node = A_Node(0.4 * self.width * RESOLUTION / 2, 0.5 * self.height * RESOLUTION / 2)
                 third_node = A_Node(0.4 * self.width * RESOLUTION / 2, 0.25 * self.height * RESOLUTION / 2)
                 fourth_node = A_Node(0.4 * self.width * RESOLUTION / 2, -0.1 * self.height * RESOLUTION / 2)
@@ -400,7 +423,7 @@ class Planner(Node):
                 ninth_node = A_Node(-0.05 * self.width * RESOLUTION / 2, 0.3 * self.height * RESOLUTION / 2)
 
             else: # send it left, the goal is to follow the sentry
-                first_node = A_Node(0.0, 0.5 * self.height * RESOLUTION / 2)
+                first_node = A_Node(-0.25, 0.55 * self.height * RESOLUTION / 2)
                 second_node = A_Node(-0.4 * self.width * RESOLUTION / 2, 0.5 * self.height * RESOLUTION / 2)
                 third_node = A_Node(-0.4 * self.width * RESOLUTION / 2, 0.25 * self.height * RESOLUTION / 2)
                 fourth_node = A_Node(-0.4 * self.width * RESOLUTION / 2, -0.1 * self.height * RESOLUTION / 2)
@@ -463,6 +486,9 @@ class Planner(Node):
                 pose_list.append(new_pose)
             path_poses.header.frame_id = 'map'
             path_poses.poses = pose_list
+            while not self.run: # wait for the motion part of the game to start
+                self.get_logger().info("waiting for game start")
+                continue
             self.pubpath.publish(path_poses)
             self.get_logger().info("Explore Path published")        
 
@@ -497,27 +523,27 @@ class Planner(Node):
         nodes.append(helper_node)
         nodes.append(goal_node)
         connectNearestNeighbors(nodes, K+2)
-        path = astar(nodes, start_node, goal_node)
-        while not path:
+        self.goal_path = astar(nodes, start_node, goal_node)
+        while not self.goal_path:
             nodes.append(start_node)
             nodes.append(goal_node)
             connectNearestNeighbors(nodes, K+2)
             self.get_logger().error("Unable to find a path!")
-            path = astar(nodes, start_node, goal_node)
-        self.get_logger().info('path list length: %.2f' % len(path))
+            self.goal_path = astar(nodes, start_node, goal_node)
+        self.get_logger().info('path list length: %.2f' % len(self.goal_path))
         #self.get_logger().info("We made the path")
 
         # If unable to connect, show the part explored.
-        if not path:
+        if not self.goal_path:
             self.get_logger().error("Unable to find a path!")
 
         # Post Process the path.
         #PostProcess(path)
-        self.pubwaypoints(path)
+        self.pubwaypoints(self.goal_path)
         # Turn our list of nodes into Poses so we can add them to our publish message
         path_poses = Path()
         pose_list = []
-        for node in path:
+        for node in self.goal_path:
             new_pose = PoseStamped()
             new_pose.header.frame_id = msg.header.frame_id
             new_pose.header.stamp = msg.header.stamp # keeping time may be useful for avoiding the sentry
@@ -528,6 +554,7 @@ class Planner(Node):
         path_poses.poses = pose_list
         self.pubpath.publish(path_poses)
         self.get_logger().info("Path published")
+        self.goal_heading = True
 
     # Utility to publish a list of (x,y) waypoints. Purely visual (only on RVIZ)
     def pubwaypoints(self, waypoints, timestamp = None):

@@ -28,7 +28,7 @@ from nav_msgs.msg import Path
 MAXDIST_BOOST = 0.2
 MAXDIST = 0.075
 MAXHEADDIFF = 0.1
-LINVEL = 0.175
+LINVEL = 0.13
 ANGVEL = 1.0
 TSTOP = 1.1
 TDRIVE = TSTOP + .2

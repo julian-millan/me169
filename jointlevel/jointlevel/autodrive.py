@@ -28,7 +28,7 @@ from nav_msgs.msg import Path
 MAXDIST_BOOST = 0.2
 MAXDIST = 0.075
 MAXHEADDIFF = 0.125
-LINVEL = 0.15
+LINVEL = 0.11
 ANGVEL = 1.0
 TSTOP = 1.1
 TDRIVE = TSTOP + .2
@@ -309,7 +309,7 @@ class Autodrive(Node):
                 msg = Twist()
                 reverse_time = time.time()
                 replan = False
-                if self.backup_idx == self.path_idx and self.backup_count > 4: # replan only if we try for a while and we're on the same node
+                if self.backup_idx == self.path_idx and self.backup_count > 3: # replan only if we try for a while and we're on the same node
                     replan = True
                 while time.time() - reverse_time < 1:
                     msg.linear.x = -0.1

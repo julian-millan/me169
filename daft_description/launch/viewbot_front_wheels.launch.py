@@ -120,7 +120,7 @@ def generate_launch_description():
                       
                       
     # Locate the map.
-    mapfile = os.path.join(pkgdir('shared169'), 'maps/mooreB210obstacles.yaml')
+    mapfile = os.path.join(pkgdir('shared169'), 'maps/mooreB210round1.yaml')
     
     # Prepare Map launch elements
 

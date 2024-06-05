@@ -37,7 +37,7 @@ from localizationlevel import vandercorput
 #   List of obstacles/objects as well as the start/goal.
 #
 
-MIN_DIST = 8
+MIN_DIST = 7
 NODES = 400
 K = 8
 WALLTHRESHOLD = .65
@@ -201,6 +201,9 @@ class Planner(Node):
 
         # Initialize map2grid as an identity transform
         self.map2grid = PlanarTransform.unity()
+        
+        # Give a sentry heading
+        self.sentry_dir = 0
 
 
         quality = QoSProfile(durability=DurabilityPolicy.TRANSIENT_LOCAL,
@@ -235,7 +238,13 @@ class Planner(Node):
     def cb_rimsg(self, gsmsg):
         self.get_logger.info('Roboheist Info Received!')
 
-    def cb_ssmsg(self, gsmsg):
+    def cb_ssmsg(self, ssmsg):
+        try:
+            amplitude = ssmsg.info.active if ssmsg.info.active else 0
+        except:
+            self.get_logger.error('Incorrect Sentry State Message')
+        self.sentry_dir = np.sign(amplitude) # should be positive 1 or negative 1 depending on CW or CCW
+        self.get_logger.info('Sentry State Received!')
         self.get_logger.info('Sentry State Received!')
 
     # Map Message Callback    
@@ -326,7 +335,40 @@ class Planner(Node):
             # Explore the map, moving to each node in a 9x9 grid
             x_vals = [0.0, -0.4 * self.width * RESOLUTION / 2, 0.4 * self.width * RESOLUTION / 2, -0.55 * self.width * RESOLUTION / 2]
             y_vals = [-0.1 * self.height * RESOLUTION / 2, -0.55 * self.height * RESOLUTION / 2, -.25 * self.height * RESOLUTION / 2, 0.5 * self.height * RESOLUTION / 2]
-            explore_nodes = [A_Node(x, y) for x in x_vals for y in y_vals]
+            explore_nodes = []
+            self.sentry_dir = -1
+            if self.sentry_dir < 0:  # moving clockwise?
+                # send the robot right first
+                first_node = A_Node(0.0, 0.5 * self.height * RESOLUTION / 2)
+                second_node = A_Node(0.4 * self.width * RESOLUTION / 2, 0.5 * self.height * RESOLUTION / 2)
+                third_node = A_Node(0.4 * self.width * RESOLUTION / 2, 0.25 * self.height * RESOLUTION / 2)
+                fourth_node = A_Node(0.4 * self.width * RESOLUTION / 2, -0.1 * self.height * RESOLUTION / 2)
+                fifth_node = A_Node(0.4 * self.width * RESOLUTION / 2, -0.55 * self.height * RESOLUTION / 2)
+                sixth_node = A_Node(0.0, -0.55 * self.height * RESOLUTION / 2)
+                seventh_node = A_Node(-0.3 * self.width * RESOLUTION / 2, -0.4 * self.height * RESOLUTION / 2)
+                eighth_node = A_Node(-0.4 * self.width * RESOLUTION / 2, -0.1 * self.height * RESOLUTION / 2)
+                ninth_node = A_Node(-0.05 * self.width * RESOLUTION / 2, 0.3 * self.height * RESOLUTION / 2)
+
+            else: # send it left, the goal is to follow the sentry
+                first_node = A_Node(0.0, 0.5 * self.height * RESOLUTION / 2)
+                second_node = A_Node(-0.4 * self.width * RESOLUTION / 2, 0.5 * self.height * RESOLUTION / 2)
+                third_node = A_Node(-0.4 * self.width * RESOLUTION / 2, 0.25 * self.height * RESOLUTION / 2)
+                fourth_node = A_Node(-0.4 * self.width * RESOLUTION / 2, -0.1 * self.height * RESOLUTION / 2)
+                fifth_node = A_Node(-0.3 * self.width * RESOLUTION / 2, -0.4 * self.height * RESOLUTION / 2)
+                sixth_node = A_Node(0.0, -0.55 * self.height * RESOLUTION / 2)
+                seventh_node = A_Node(0.3 * self.width * RESOLUTION / 2, -0.6 * self.height * RESOLUTION / 2)
+                eighth_node = A_Node(0.35 * self.width * RESOLUTION / 2, -0.1 * self.height * RESOLUTION / 2)
+                ninth_node = A_Node(0.4 * self.width * RESOLUTION / 2, 0.35 * self.height * RESOLUTION / 2)
+                
+            explore_nodes.append(first_node)
+            explore_nodes.append(second_node)
+            explore_nodes.append(third_node)
+            explore_nodes.append(fourth_node)
+            explore_nodes.append(fifth_node)
+            explore_nodes.append(sixth_node)
+            explore_nodes.append(seventh_node)
+            explore_nodes.append(eighth_node)
+            explore_nodes.append(ninth_node)
             mid_path = []
             for node in explore_nodes:
                 # Check to see if each node is in freespace, otherwise ignore
@@ -337,7 +379,7 @@ class Planner(Node):
                     nodes.append(node)
             count = 0
             explore_path = [A_Node(self.curr_x, self.curr_y)]
-            explore_path.append(mid_path[2])
+            explore_path.append(mid_path[0])
             self.pubwaypoints(mid_path)
             connectNearestNeighbors(nodes, K* 1.5)
             while count < len(mid_path) - 1:
@@ -394,7 +436,7 @@ class Planner(Node):
         self.get_logger().info("Stopping exploration")
 
         # This takes us straight to the end point
-
+        helper_node = A_Node(0.45 * self.width * RESOLUTION / 2, 0.15 * self.height * RESOLUTION / 2)
         goal_node = A_Node(goal_x, goal_y, self.goal_theta) # should only need the coordinate points for path planning
 
         # Try more exact planning for a goal pose

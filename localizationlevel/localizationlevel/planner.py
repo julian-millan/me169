@@ -263,15 +263,15 @@ class Planner(Node):
                 new_pose.pose.position.x = node.x
                 new_pose.pose.position.y = node.y # carry over our position
                 pose_list.append(new_pose)
-            for node in pose_list:
-                path.append(A_Node(node.x, node.y))
-
             pose_list.extend(msg.poses[1:])
+            for pose in pose_list:
+                node = A_Node(pose.pose.position.x, pose.pose.position.y)
+                path.append(node)
+        self.pubwaypoints(path)
         path_poses = Path()
         path_poses.header.frame_id = 'map'
         path_poses.poses = pose_list
         self.pubpath.publish(path_poses)
-        self.pubwaypoints(path)
         self.get_logger().info("Path published")
 
     def cb_ommsg(self, ommsg):

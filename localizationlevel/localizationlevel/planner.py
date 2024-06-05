@@ -37,7 +37,7 @@ from localizationlevel import vandercorput
 #   List of obstacles/objects as well as the start/goal.
 #
 
-MIN_DIST = 7
+MIN_DIST = 7.5
 NODES = 400
 K = 8
 WALLTHRESHOLD = .65

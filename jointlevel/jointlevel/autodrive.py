@@ -39,6 +39,8 @@ STOP_ALL_ENUM = 0
 STOP_TURN_ENUM = 1
 DRIVE_ENUM = 2
 
+KNOWN_OBST = True
+
 #
 #   Custom Node Class
 #
@@ -300,7 +302,7 @@ class Autodrive(Node):
             elif self.stop_enum == STOP_ALL_ENUM:
                 msg = Twist()
                 reverse_time = time.time()
-                while time.time() - reverse_time < 1.5:
+                while time.time() - reverse_time < 1:
                     msg.linear.x = -0.1
                     msg.angular.z = 0.0
                     self.get_logger().info("Moving Away from an obstacle")
@@ -313,17 +315,18 @@ class Autodrive(Node):
                 #     self.pubcmd_vel.publish(msg)
                 #self.get_logger().info("Moving Away from an obstacle")
                 self.pubcmd_vel.publish(msg) # We need to stay in place, but keep whatever phase we were in
-                rpmsg = Path()
-                rpmsg.header.stamp = time.time()
-                rpmsg.header.frame_id = msg.header.frame_id
-                rpmsg.poses = self.poses[self.path_idx:]
-                self.pub_new_plan(rpmsg)
+                if not KNOWN_OBST:    
+                    rpmsg = Path()
+                    rpmsg.header.stamp = timestamp
+                    rpmsg.header.frame_id = msg.header.frame_id
+                    rpmsg.poses = self.poses[self.path_idx:]
+                    self.pub_new_plan(rpmsg)
                 self.phase = 0
             
             elif self.stop_enum ==  STOP_TURN_ENUM:
                 msg = Twist()
                 reverse_time = time.time()
-                while time.time() - reverse_time < 1.5:
+                while time.time() - reverse_time < 1:
                     msg.linear.x = -0.1
                     msg.angular.z = 0.0
                     self.get_logger().info("Moving Away from an obstacle")
@@ -336,11 +339,12 @@ class Autodrive(Node):
                 #     self.pubcmd_vel.publish(msg)
                 # self.get_logger().info("Moving Away from an obstacle")
                 self.pubcmd_vel.publish(msg) # We need to stay in place, but keep whatever phase we were in
-                rpmsg = Path()
-                rpmsg.header.stamp = time.time()
-                rpmsg.header.frame_id = msg.header.frame_id
-                rpmsg.poses = self.poses[self.path_idx:]
-                self.pub_new_plan(rpmsg)
+                if not KNOWN_OBST:    
+                    rpmsg = Path()
+                    rpmsg.header.stamp = timestamp
+                    rpmsg.header.frame_id = msg.header.frame_id
+                    rpmsg.poses = self.poses[self.path_idx:]
+                    self.pub_new_plan(rpmsg)
                 self.phase = 0
                 
             else:

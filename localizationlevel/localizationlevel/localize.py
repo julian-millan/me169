@@ -35,7 +35,7 @@ from tf2_ros.static_transform_broadcaster import StaticTransformBroadcaster
 
 
 # No idea if any of these numbers are right yet
-DT = 0.0
+DT = 0.05
 T_LOCALIZE = 1.0
 BIG_FRAC = (DT * 5) / T_LOCALIZE
 SMALL_FRAC = DT / T_LOCALIZE

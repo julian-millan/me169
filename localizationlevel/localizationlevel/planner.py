@@ -247,16 +247,24 @@ class Planner(Node):
         new_pose.header.stamp = msg.header.stamp # keeping time may be useful for avoiding the sentry
         new_pose.pose.position.x = start_node.x
         new_pose.pose.position.y = start_node.y # carry over our position
-        pose_list.insert(0, new_pose)
-        path_poses = Path()
         pose_list = []
-        for node in msg.poses:
-            new_pose = PoseStamped()
-            new_pose.header.frame_id = msg.header.frame_id
-            new_pose.header.stamp = msg.header.stamp # keeping time may be useful for avoiding the sentry
-            new_pose.pose.position.x = node.x
-            new_pose.pose.position.y = node.y # carry over our position
-            pose_list.append(new_pose)
+        nodes = createNodes(NODES * 2, self.width * self.res, self.height * self.res)
+        nodes.append(start_node)
+        end_node = A_Node(msg.poses[0].x, msg.poses[0].y)
+        path = astar(nodes, start_node, end_node)
+        if not path:
+            self.get_logger().error("Unable to find a path!")
+        else:
+            pose_list = []
+            for node in path:
+                new_pose = PoseStamped()
+                new_pose.header.frame_id = msg.header.frame_id
+                new_pose.header.stamp = msg.header.stamp # keeping time may be useful for avoiding the sentry
+                new_pose.pose.position.x = node.x
+                new_pose.pose.position.y = node.y # carry over our position
+                pose_list.append(new_pose)
+            pose_list.extend(msg.poses[1:])
+        path_poses = Path()
         path_poses.header.frame_id = 'map'
         path_poses.poses = pose_list
         self.pubpath.publish(path_poses)

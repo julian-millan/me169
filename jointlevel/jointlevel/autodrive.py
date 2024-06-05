@@ -97,6 +97,9 @@ class Autodrive(Node):
         fastgroup = MutuallyExclusiveCallbackGroup()
         slowgroup = MutuallyExclusiveCallbackGroup()
 
+        self.backup_count = 0
+        self.backup_idx = 0
+
         # Start TF2 Listener
         self.tfBuffer = tf2_ros.Buffer()
         tflisten      = tf2_ros.TransformListener(
@@ -269,7 +272,7 @@ class Autodrive(Node):
                     self.phase = 1
                     if time.time() % 17.5 < 1:
                         localize_time = time.time()
-                        while time.time() - localize_time < 1.5: # wait and localize
+                        while time.time() - localize_time < 1: # wait and localize
                             msg.angular.z = 0.0
                             msg.linear.x = 0.0
                             self.pubcmd_vel.publish(msg)
@@ -281,7 +284,7 @@ class Autodrive(Node):
                             self.pubcmd_vel.publish(msg)
                             self.get_logger().info("looking for treasure")
                         localize_time = time.time()
-                        while time.time() - localize_time < 1.5: # wait and localize
+                        while time.time() - localize_time < 2.5: # wait and localize
                             msg.angular.z = 0.0
                             msg.linear.x = 0.0
                             self.pubcmd_vel.publish(msg)
@@ -302,49 +305,52 @@ class Autodrive(Node):
             elif self.stop_enum == STOP_ALL_ENUM:
                 msg = Twist()
                 reverse_time = time.time()
+                replan = False
+                if self.backup_idx == self.path_idx:
+                    replan = True
                 while time.time() - reverse_time < 1:
                     msg.linear.x = -0.1
                     msg.angular.z = 0.0
                     self.get_logger().info("Moving Away from an obstacle")
                     self.pubcmd_vel.publish(msg)
-                # turn_time = time.time()
-                # while time.time() - turn_time < np.pi / 4: # turn perpendicular
-                #     msg.linear.x = 0.0
-                #     msg.angular.z = ANGVEL * np.sign(self.heading_diff())  # turn out of danger
-                #     self.get_logger().info("Moving Away from an obstacle")
-                #     self.pubcmd_vel.publish(msg)
-                #self.get_logger().info("Moving Away from an obstacle")
+                    self.backup_count += 1
+                    self.backup_idx = self.path_idx
                 self.pubcmd_vel.publish(msg) # We need to stay in place, but keep whatever phase we were in
-                if not KNOWN_OBST:    
+                if not KNOWN_OBST or replan:    
                     rpmsg = Path()
                     rpmsg.header.stamp = timestamp
-                    rpmsg.header.frame_id = msg.header.frame_id
+                    rpmsg.header.frame_id = header_frame_id
                     rpmsg.poses = self.poses[self.path_idx:]
-                    self.pub_new_plan(rpmsg)
+                    self.pub_new_plan.publish(rpmsg)
+                    self.backup_count = 0
+                    self.get_logger().info('Backup Index: %.2f' % self.path_idx)
+                    self.get_logger().info("replanning")
                 self.phase = 0
             
             elif self.stop_enum ==  STOP_TURN_ENUM:
                 msg = Twist()
                 reverse_time = time.time()
+                replan = False
+                if self.backup_idx == self.path_idx:
+                    replan = True
                 while time.time() - reverse_time < 1:
                     msg.linear.x = -0.1
                     msg.angular.z = 0.0
                     self.get_logger().info("Moving Away from an obstacle")
                     self.pubcmd_vel.publish(msg)
-                # turn_time = time.time()
-                # while time.time() - turn_time < np.pi / 4: # turn perpendicular
-                #     msg.linear.x = 0.0
-                #     msg.angular.z = ANGVEL * np.sign(self.heading_diff())  # turn out of danger
-                #     self.get_logger().info("Moving Away from an obstacle")
-                #     self.pubcmd_vel.publish(msg)
-                # self.get_logger().info("Moving Away from an obstacle")
+                    self.backup_count += 1
+                    self.backup_idx = self.path_idx
                 self.pubcmd_vel.publish(msg) # We need to stay in place, but keep whatever phase we were in
-                if not KNOWN_OBST:    
+                if not KNOWN_OBST or replan:    
                     rpmsg = Path()
                     rpmsg.header.stamp = timestamp
-                    rpmsg.header.frame_id = msg.header.frame_id
+                    rpmsg.header.frame_id = header_frame_id
                     rpmsg.poses = self.poses[self.path_idx:]
-                    self.pub_new_plan(rpmsg)
+                    self.pub_new_plan.publish(rpmsg)
+                    self.backup_count = 0
+                    self.get_logger().info('Backup Index: %.2f' % self.path_idx)
+                    self.get_logger().info("replanning")
+
                 self.phase = 0
                 
             else:

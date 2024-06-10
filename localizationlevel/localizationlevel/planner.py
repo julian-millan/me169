@@ -117,7 +117,7 @@ class A_Node(AStarNode):
 
     # Check the local planner - whether this connects to another node. We check each pixel along the connection to make sure it isn't in an occupied space.
     def connectsTo(self, other):
-        for point in vandercorput.sequence(1 / 9 * self.distance(other)): # from 133b hw3, we bump this up to increase its accuracy
+        for point in vandercorput.sequence(1 / 9 * (self.distance(other) + 0.001)): # from 133b hw3, we bump this up to increase its accuracy
             check_node = self.intermediate(other, point) # get an intermediate point
             check_x = check_node.x + GRID_SHIFT # move frames again
             check_y = check_node.y + GRID_SHIFT # need just the x and y values
@@ -212,9 +212,11 @@ class Planner(Node):
         self.pubpath = self.create_publisher(Path, 'path', 1)
 
         # Which way is the sentry heading
-        self.sentry_dir = 0
+        self.sentry_dir = -1
         
         self.goal_path = None
+        self.run = False
+        self.gameclock = 0
         self.goal_heading = False # are we heading to the goal?
 
 
@@ -230,11 +232,9 @@ class Planner(Node):
         self.pubmarker = self.create_publisher(
             MarkerArray, '/planner_visualization_marker_array', 1)
         self.create_subscription(
-            GameState, '/game_state', self.cb_gsmsg, 1, callback_group=mediumgroup)
-        self.create_subscription(
-            SentryState, '/sentry_state', self.cb_ssmsg, 1, callback_group=mediumgroup)
-        self.create_subscription(
             OccupancyGrid, '/occupancy_map', self.cb_ommsg, 1, callback_group=slowgroup)
+        self.create_subscription(
+            RoboHeistInfo, '/roboheist_info', self.cb_gsmsg, 1, callback_group=mediumgroup)
         self.create_subscription(
             Path, '/new_plan', self.cb_rpmsg, 1, callback_group=replangroup)
         
@@ -297,17 +297,17 @@ class Planner(Node):
             self.get_logger().info("Path published")
 
     def cb_ommsg(self, ommsg):
-        self.get_logger().info('Occupancy Map Received!')
+        #self.get_logger().info('Occupancy Map Received!')
         self.map_data = np.array(ommsg.data).reshape(self.height, self.width)
         global MAP_DATA
         MAP_DATA = self.map_data
 
     def cb_gsmsg(self, gsmsg):
-        self.round = gsmsg.round
-        self.playing = gsmsg.playing
-        self.run = gsmsg.run
-        self.gameclock = gsmsg.gameclock
-        self.gamelength = gsmsg.gamelength
+        #self.round = gsmsg.round
+        #self.playing = gsmsg.playing
+        self.run = gsmsg.game_state.run
+        self.gameclock = gsmsg.game_state.gameclock
+        #self.gamelength = gsmsg.gamelength
 
     def cb_ssmsg(self, ssmsg):
         try:
@@ -412,8 +412,8 @@ class Planner(Node):
             explore_nodes = []
             if self.sentry_dir < 0:  # moving clockwise?
                 # send the robot right first
-                first_node = A_Node(-0.25, 0.55 * self.height * RESOLUTION / 2)
-                second_node = A_Node(0.4 * self.width * RESOLUTION / 2, 0.5 * self.height * RESOLUTION / 2)
+                first_node = A_Node(-0.25, 0.6 * self.height * RESOLUTION / 2)
+                second_node = A_Node(0.3 * self.width * RESOLUTION / 2, 0.5 * self.height * RESOLUTION / 2)
                 third_node = A_Node(0.4 * self.width * RESOLUTION / 2, 0.25 * self.height * RESOLUTION / 2)
                 fourth_node = A_Node(0.4 * self.width * RESOLUTION / 2, -0.1 * self.height * RESOLUTION / 2)
                 fifth_node = A_Node(0.4 * self.width * RESOLUTION / 2, -0.55 * self.height * RESOLUTION / 2)
@@ -423,7 +423,7 @@ class Planner(Node):
                 ninth_node = A_Node(-0.05 * self.width * RESOLUTION / 2, 0.3 * self.height * RESOLUTION / 2)
 
             else: # send it left, the goal is to follow the sentry
-                first_node = A_Node(-0.25, 0.55 * self.height * RESOLUTION / 2)
+                first_node = A_Node(-0.25, 0.6 * self.height * RESOLUTION / 2)
                 second_node = A_Node(-0.4 * self.width * RESOLUTION / 2, 0.5 * self.height * RESOLUTION / 2)
                 third_node = A_Node(-0.4 * self.width * RESOLUTION / 2, 0.25 * self.height * RESOLUTION / 2)
                 fourth_node = A_Node(-0.4 * self.width * RESOLUTION / 2, -0.1 * self.height * RESOLUTION / 2)
@@ -493,7 +493,7 @@ class Planner(Node):
             self.get_logger().info("Explore Path published")        
 
         # Keep callback in place until two minutes has passed or until we reach the last explore node
-        while time.time() - start_time < EXLORE_TIME or A_Node((self.curr_x), (self.curr_y), 0).distance(explore_path[len(explore_path) - 1]) < 0.1:
+        while self.gameclock < EXLORE_TIME or A_Node((self.curr_x), (self.curr_y), 0).distance(explore_path[len(explore_path) - 1]) < 0.1:
             continue
         self.get_logger().info("done exploring")
         start_node = A_Node(self.curr_x, self.curr_y, self.theta)

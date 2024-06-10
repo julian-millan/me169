@@ -43,6 +43,7 @@ VERY_SMALL_FRAC = (DT * 0.5) / T_LOCALIZE
 WALLTHRESHOLD = .65
 MAXDIST = 0.25
 OCC_INC = .065
+UNKNOWN = True
 
 #
 #   Custom Node Class
@@ -60,6 +61,12 @@ class Localize(Node):
         
         # Initialize map message data
         self.map_data = None 
+        
+        self.width = 300
+        self.height = 300
+        
+        self.mapmsg = None
+        
 
         self.update_fraction = SMALL_FRAC
         
@@ -98,10 +105,12 @@ class Localize(Node):
         self.map2grid = PlanarTransform.unity()
 
         # Initialize our wall point storage, each row is like an x,y mapping to a point on the map
-        self.wallpts = self.wallpts = np.zeros((0,2), dtype=np.int)
+        self.occ_map = np.zeros((self.height, self.width))
 
         # Intialize storing our wall points in a map as well
         self.wallptmap = None 
+        
+        self.wallpts = np.zeros((0,2), dtype=np.int)
            
         # Subscrbe to 2D Post Estimate    
         self.create_subscription(
@@ -218,7 +227,8 @@ class Localize(Node):
                 dist = np.sqrt((point_x - (uw * self.res)) ** 2 + (point_y - (vw * self.res)) ** 2)
                 if dist > MAXDIST:
                     continue
-                self.occ_map[point_y, point_u] += OCC_INC
+                if UNKNOWN and self.occ_map.any() > 0 and self.occ_map[point_v, point_u] <= 1:
+                    self.occ_map[point_v, point_u] += OCC_INC 
                 r.append((point_x, point_y))
                 p.append((uw * self.res, vw * self.res))
             if len(r) > 1:
@@ -229,9 +239,14 @@ class Localize(Node):
         # Updating this at the end should allow one pass with BIG_FRAC if it gets set to that
         self.update_fraction = SMALL_FRAC # Keep the odometry from drifting, with reasonable lidar data
         self.publines(p, r, timestamp=timestamp)
-        og = OccupancyGrid()
-        og.data = np.array(self.occ_map).flatten()
-        self.pub_occ_map(og)
+        if UNKNOWN and self.occ_map.any() > 0:
+            og = OccupancyGrid()
+            og.info.width = self.width
+            og.info.height = self.height
+            self.occ_map = self.occ_map.astype(np.int8)
+            #self.get_logger().info('this: %d' % len(self.occ_map[0][0]))
+            og.data = self.occ_map.flatten().tolist()
+            self.pub_occ_map.publish(og)
         self.broadcast(timestamp)
 
     def broadcast(self, timestamp):
@@ -280,6 +295,7 @@ class Localize(Node):
     # Map Message Callback    
     def cb_mapmsg(self, mapmsg):
         # The point of this callback is to store map2grid transfrom and nearest wall points
+        self.mapmsg = mapmsg
 
         # Grab the map info.
         width    = mapmsg.info.width
@@ -288,6 +304,8 @@ class Localize(Node):
         map2grid = PlanarTransform.fromPose(mapmsg.info.origin)
         self.map2grid = map2grid
         self.res = res
+        self.width = width
+        self.height = height
 
         # Broadcast the static map2grid transform.
         tfmsg = TransformStamped()
@@ -306,6 +324,7 @@ class Localize(Node):
         
         # Store the map data for now
         self.map_data = mapmsg.data
+        
 
         self.map_data = np.array(self.map_data).reshape(height, width)
         #self.map_data = np.flip(self.map_data, axis=0)
@@ -325,7 +344,8 @@ class Localize(Node):
             for u in range(width):
                 self.wallptmap[v,u] = self.nearestwallpt(u,v)
 
-        self.occ_map = self.wallptmap.copy()
+        if UNKNOWN:
+            self.occ_map = self.wallptmap[:, :, 0]
 
 
         # map data needs to be converted to a 2D array
